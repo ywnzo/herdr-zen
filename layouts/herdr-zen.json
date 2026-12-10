@@ -41,10 +41,6 @@
             "content": {
               "pane": {
                 "gap": 4,
-                "border": {
-                  "width": 1,
-                  "color": "border"
-                },
                 "corners": null
               }
             }
@@ -67,10 +63,6 @@
             "content": {
               "pane": {
                 "gap": 8,
-                "border": {
-                  "width": 1,
-                  "color": "border"
-                },
                 "corners": null
               }
             }
@@ -93,10 +85,6 @@
             "content": {
               "pane": {
                 "gap": 12,
-                "border": {
-                  "width": 1,
-                  "color": "border"
-                },
                 "corners": null
               }
             }
@@ -252,14 +240,6 @@
                         "program_background": true
                       },
                       "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "background"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
                       "focus_lone": false,
                       "veil": 0.15000000596046448,
                       "gap": 1,
