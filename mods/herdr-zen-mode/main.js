@@ -22,6 +22,10 @@ const SESSION_STRIP_MAX_WIDTH = 1160;
 const TILE_INDICATOR_SIZE = 14;
 const HEADER_INDICATOR_SIZE = 32;
 const SESSION_OPEN_WIDTH = 28;
+const HEADER_EDGE_GAP = 8;
+const HEADER_INDICATOR_GAP = 10;
+const TITLE_MEASURE_SIZE = 32;
+const TITLE_FACE = "Noto Serif";
 // Some layouts deliver the shifted character with the Shift modifier folded in.
 const SHIFTED_DIGITS = "!@#$%^&*()";
 const TILE_SHORTCUTS = Array.from("1234567890", (digit, i) => ({
@@ -78,6 +82,31 @@ function statusLine(session, t) {
     .text_color(t.foreground).tooltip(label)
     .child(indicator(session.state, t, HEADER_INDICATOR_SIZE))
     .when(needsAttention(session.state), el => el.child(div().min_w(0).truncate().line_height(`${t.leading}px`).child(label)));
+}
+
+function sessionHeading(session, t, title, program) {
+  const { id } = session.info;
+  const measure = session.headingMeasure?.title === title ? session.headingMeasure : null;
+  const statusLabelWidth = needsAttention(session.state) ? 7 + statusLabel(session).length * t.size * .62 : 0;
+  const available = Math.min(t.viewportWidth || CONTENT_WIDTH, CONTENT_WIDTH) - CONTENT_PADDING * 2
+    - 2 * (SESSION_OPEN_WIDTH + HEADER_EDGE_GAP) - HEADER_INDICATOR_GAP - HEADER_INDICATOR_SIZE - statusLabelWidth;
+  const widthAtBaseSize = measure?.width ?? Math.max(1, [...title].length * TITLE_MEASURE_SIZE * .54);
+  const minimum = Math.min(t.heading, Math.max(20, Math.round(t.heading * .65)));
+  const size = Math.max(minimum, Math.min(t.heading, Math.floor(available * TITLE_MEASURE_SIZE / widthAtBaseSize)));
+  return h_flex().flex_1().min_w(0).h(Math.max(t.headingLine, HEADER_INDICATOR_SIZE))
+    .relative().overflow_hidden().gap(HEADER_INDICATOR_GAP).items_center().justify_center()
+    .child(div().min_w(0).whitespace_nowrap().overflow_hidden().text_ellipsis_middle()
+      .font_family(TITLE_FACE).text_size(size).line_height(`${Math.ceil(size * 1.18)}px`)
+      .tooltip(program ? `${title} · ${program}` : title).child(title))
+    .child(statusLine(session, t))
+    .when(!measure, el => el.child(h_flex().absolute().left(0).top(0).w(16384).opacity(0)
+      .child(div().id(`${id}-heading-measure`).flex_none().whitespace_nowrap()
+        .font_family(TITLE_FACE).text_size(TITLE_MEASURE_SIZE).child(title)
+        .on_size_change(({ width }, cx) => {
+          if (width <= 0 || session.headingMeasure?.title === title) return;
+          session.headingMeasure = { title, width: width / t.zoom };
+          cx.notify();
+        }))));
 }
 
 function ghost(id, name, t, action) {
@@ -222,12 +251,9 @@ function panel(session, t) {
   const visible = visibleSteers(steers, steersExpanded);
   const olderSteers = steers.length - 1;
   const steerLabel = steersExpanded ? "Hide earlier steers" : `Show earlier steers (${olderSteers})`;
-  const header = h_flex().w_full().min_w(0).items_center().gap(8)
+  const header = h_flex().w_full().min_w(0).items_center().gap(HEADER_EDGE_GAP)
     .child(div().w(SESSION_OPEN_WIDTH).flex_none())
-    .child(h_flex().flex_1().min_w(0).gap(10).items_center().justify_center()
-      .child(div().min_w(0).text_center().whitespace_normal().font_family("Noto Serif").text_size(t.heading)
-        .line_height(`${t.headingLine}px`).tooltip(program ? `${displayTitle} · ${program}` : displayTitle).child(displayTitle))
-      .child(statusLine(session, t)))
+    .child(sessionHeading(session, t, displayTitle, program))
     .child(ghost(`${id}-open`, `${openLabel}: ${displayTitle}`, t, () => session.open())
       .size(SESSION_OPEN_WIDTH).px(0).justify_center().flex_none().tooltip(openLabel)
       .child(icon("chevron-right", 15).text_color(t.muted)));
@@ -635,7 +661,7 @@ export default class ZenMode extends View {
     const zoom = config.zoom || 1;
     const heading = Math.round(Math.min(type.size * 3.8,
       Math.max(type.size * 2.4, type.size * 1.2 + this.viewportWidth * .025)));
-    const t = { ...palette, ...type, zoom, heading, headingLine: Math.ceil(heading * 1.18) };
+    const t = { ...palette, ...type, zoom, heading, headingLine: Math.ceil(heading * 1.18), viewportWidth: this.viewportWidth };
     if (this.tileMenu) return this.renderTileMenu(t);
     if (this.sessionPicker) return this.renderSessionPicker(t);
     const tileLayout = shared(TILE_LAYOUT) ?? {};
