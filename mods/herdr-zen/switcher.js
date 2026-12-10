@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { Button, h_flex, Input, InputState, v_flex } from "gpui-base";
 import { agents, closeOverlay, run, spaces } from "herdr";
 import { resultIndex, switcherResults } from "./switcher-model.js";
+import { statusIndicator } from "./status-indicator.js";
 
 const VISIBLE_ROWS = 8;
 const STATUS = { blocked: "Needs attention", done: "Finished", working: "Working", idle: "Idle" };
@@ -54,7 +55,7 @@ export class Switcher {
     button.child(v_flex().flex_1().min_w(0).items_start()
       .child(div().w_full().truncate().text_size(13).child(row.title))
       .child(div().w_full().truncate().text_size(11.5).text_color(t.muted).child(row.detail)));
-    if (session) button.child(div().size(6).flex_shrink_0().rounded_full().bg(t[row.status] ?? t.dim));
+    if (session) button.child(statusIndicator(row.status, t));
     return button;
   }
 

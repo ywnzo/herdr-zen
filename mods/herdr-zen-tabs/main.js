@@ -3,6 +3,7 @@ import { Button, h_flex, ScrollHandle, v_flex } from "gpui-base";
 import { checking, closeOverlay, focused, layout, nextCommand, openOverlay, panes, props, run, settings, shared, spaces, terminals, theme, window } from "herdr";
 import { leadPanes, partitionTabs, tabLabel, TAB_GAP, TAB_WIDTH } from "./model.js";
 import { findBlock, ProjectPanels } from "./panels.js";
+import { statusIndicator } from "./status-indicator.js";
 
 const MOD = "herdr-zen-tabs";
 const BAR_HEIGHT = 29;
@@ -10,12 +11,6 @@ const STATUS = { blocked: "Needs input", done: "Finished", working: "Working" };
 const glyph = (name, size = 15) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_shrink_0();
 const stop = (_event, cx) => cx.stop_propagation();
 const close = () => closeOverlay(props().overlay);
-
-function statusMark(status, t) {
-  const color = status === "working" ? t.dim : t[status];
-  return div().w(9).flex_shrink_0().flex().justify_center()
-    .when(Boolean(STATUS[status]), el => el.child(div().size(5).rounded_full().bg(color)));
-}
 
 function control(id, label, icon, action, t, size = 28, selected = false) {
   return Button.new(id).size(size).flex_shrink_0().rounded(6).tab_stop(true)
@@ -131,7 +126,7 @@ export default class ZenTabs extends View {
         .when(Boolean(row.tab), el => el.child(glyph(leads.get(row.id)?.program?.agent ? "layers" : "terminal", 14).text_color(t.muted)))
         .child(div().min_w(0).flex_1().truncate().child(row.name))
         .when(Boolean(row.tab?.settled), el => el.child(div().text_size(11.5).text_color(t.muted).child("Settled")))
-        .when(Boolean(row.tab), el => el.child(statusMark(row.tab.status, t)))
+        .when(Boolean(row.tab), el => el.child(statusIndicator(STATUS[row.tab.status] ? row.tab.status : null, t)))
         .on_mouse_down("right", (event, cx) => actions(row, event.position, cx))
         .on_click(() => choose(row))));
     return v_flex().id("zen-tab-menu").track_focus(this.menu.focus).w_full().min_h(0).p(7).gap(4)
@@ -160,6 +155,7 @@ export default class ZenTabs extends View {
     const name = tabLabel(tab, lead);
     const caption = describe(tab, lead);
     const narrow = width < 82;
+    const status = STATUS[tab.status] ? tab.status : null;
     const open = Button.new(`zen-tab:${tab.id}`).h_flex().flex_1().min_w(0).h_full().gap(6).px(narrow ? 4 : 7)
       .rounded(6).tab_stop(true).items_center().justify_start().text_size(12.5)
       .text_color(tab.active ? t.foreground : t.muted).when(tab.active, el => el.font_semibold())
@@ -177,9 +173,10 @@ export default class ZenTabs extends View {
         }
       })
       .on_click(() => run("tab.select", { id: tab.id }))
-      .when(width >= 45, el => el.child(glyph(lead?.program?.agent ? "layers" : "terminal", 14)))
+      .when(width >= 45, el => el.child(narrow && status ? statusIndicator(status, t)
+        : glyph(lead?.program?.agent ? "layers" : "terminal", 14)))
       .child(div().min_w(0).flex_1().truncate().child(name))
-      .when(!narrow, el => el.child(statusMark(tab.status, t)));
+      .when(!narrow, el => el.child(statusIndicator(status, t)));
     const slot = h_flex().id(`zen-tab-slot:${tab.id}`).w(width).h(BAR_HEIGHT).min_w(0).flex_shrink_0().items_center()
       .rounded(6).when(tab.active, el => el.bg(t.selected)).hover(el => el.bg(tab.active ? t.selected : t.hover))
       .on_hover((hovered, cx) => {

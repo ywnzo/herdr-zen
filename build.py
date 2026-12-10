@@ -11,6 +11,38 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 OPTIONAL_BARS = {"usage-bar", "session-bar"}
+SHEET_TABS = "herdr-zen-sheet-tabs"
+INDICATOR_MODULES = ("indicator-assets.js", "status-indicator.js")
+
+
+def build_sheet_tabs(source, destination):
+    """Keep the installed sheet bar's behavior; replace only its status marks."""
+    code = (source / "main.js").read_text()
+    changes = [
+        ('svg(`mods/sheet-tabs/', f'svg(`mods/{SHEET_TABS}/'),
+        ('mod: "sheet-tabs", kind: "popup"', f'mod: "{SHEET_TABS}", kind: "popup"'),
+        ('          .when(tab.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))\n'
+         '          .when(tab.status === "blocked" || tab.status === "done", el => el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])))',
+         '          .accessibility_label(tabCaption(tab, lead))\n'
+         '          .when(Boolean(tabStatus(tab)), el => el.child(statusIndicator(tab.status, t)))'),
+        ('        .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))\n'
+         '        .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))',
+         '        .accessibility_label(tabCaption(c, lead))\n'
+         '        .when(!squeeze && Boolean(tabStatus(c)), el => el.child(statusIndicator(c.status, t)))'),
+        ('.tooltip(name)))', '.tooltip(tabCaption(c, lead))))\n'
+         '        .when(!c.active && Boolean(tabStatus(c)), el => el.tooltip(tabCaption(c, lead)))'),
+    ]
+    for before, after in changes:
+        if code.count(before) != 1:
+            raise SystemExit(f"Unsupported sheet-tabs source: expected one match for {before.splitlines()[0]}")
+        code = code.replace(before, after)
+    code = ('import { statusIndicator } from "./status-indicator.js";\n' + code)
+    code += ('\nconst TAB_STATUS = { working: "Working", done: "Finished", blocked: "Needs input" };\n'
+             'const tabStatus = tab => TAB_STATUS[tab.status];\n'
+             'const tabCaption = (tab, lead) => [label(tab, lead), tabStatus(tab)].filter(Boolean).join(" · ");\n')
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns("gpui-kit.d.ts", "jsconfig.json"))
+    (destination / "main.js").write_text(code)
+    (destination / "mod.json").write_text(json.dumps({"place": "none", "title": "Zen sheet tabs"}) + "\n")
 
 
 def filter_bars(value, missing):
@@ -45,6 +77,11 @@ def main():
             if source.name != "herdr-zen-mode":
                 shutil.copytree(source, mods / source.name,
                                 ignore=shutil.ignore_patterns("gpui-kit.d.ts", "config.json"))
+
+        build_sheet_tabs(installed / "sheet-tabs", mods / SHEET_TABS)
+        for name in ("herdr-zen-tabs", SHEET_TABS):
+            for module in INDICATOR_MODULES:
+                shutil.copyfile(ROOT / "mods" / "herdr-zen" / module, mods / name / module)
 
         subprocess.run([sys.executable, ROOT / "chat-skin/build.py", installed / "chat",
                         mods / "herdr-zen-chat", "--license", args.chat_license.expanduser()],

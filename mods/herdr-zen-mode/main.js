@@ -1,4 +1,4 @@
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextView, h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, focused, layout, notify, openOverlay, panes, props, run, setShared, settings, shared, spaces, terminals, theme } from "herdr";
 import { alpha, icon, monoFont } from "./chat/util.js";
@@ -6,6 +6,7 @@ import { mdChunks } from "./chat/rich.js";
 import { ProjectDrag } from "./drag.js";
 import { cardState, compactPreview, displayPrompt, editTileLayout, fitReplySummary, focusedTileTarget, hiddenTileIds, isFinished, moveTileLayout, needsAttention, nextAttentionTile, orderedTileIds, panelTitle, modeTypography, readingInset, replyMarkdown, replyPreview, replyPreviewHeight, replySummaryHeight, selectedSession, sessions, stableSessionOrder, stepTile, tileScrollTarget, trackpadTileStep, visibleSteers, visibleTileSelection } from "./model.js";
 import { openSession, Session } from "./session.js";
+import { statusIndicator } from "./status-indicator.js";
 
 const CONTENT_WIDTH = 736;
 const TITLE_WIDTH = 1040;
@@ -50,15 +51,7 @@ function statusLabel(session) {
 }
 
 function indicator(state, t, size = TILE_INDICATOR_SIZE) {
-  const tone = t[STATES[state][1]];
-  if (state === "working" || state === "ready") {
-    const palette = t.dark === false ? "paper" : /^#(?:e5c07b|76a8ff)$/i.test(tone) ? "graphite" : "kiln";
-    // A stable image ID lets Herdr retain the animation frame across view redraws.
-    return image(`mods/herdr-zen-mode/icons/${state}-${palette}.webp`).id(`indicator-${state}`).size(size).flex_none();
-  }
-  const slot = h_flex().size(size).flex_none().items_center().justify_center();
-  const dot = div().size(size * .48).rounded_full();
-  return slot.child(state === "question" ? dot.border_1().border_color(tone) : dot.bg(tone));
+  return statusIndicator(state, t, size, t[STATES[state][1]]);
 }
 
 function statusLine(session, t) {

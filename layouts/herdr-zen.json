@@ -202,7 +202,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "sheet-tabs"
+            "mod": "herdr-zen-sheet-tabs"
           },
           "size": {
             "px": 46

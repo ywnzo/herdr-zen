@@ -86,7 +86,8 @@ def build_menu(source, destination, license_path):
 def build_mode(chat, destination, license_path, new_chat):
     shutil.copytree(SKIN.parent / "mods" / MODE, destination,
                     ignore=shutil.ignore_patterns("gpui-kit.d.ts", "config.json"))
-    shutil.copyfile(SKIN.parent / "mods" / "herdr-zen" / "drag.js", destination / "drag.js")
+    for module in ("drag.js", "indicator-assets.js", "status-indicator.js"):
+        shutil.copyfile(SKIN.parent / "mods" / "herdr-zen" / module, destination / module)
     shutil.copyfile(license_path, destination / "LICENSE")
     vendor = destination / "chat"
     vendor.mkdir()

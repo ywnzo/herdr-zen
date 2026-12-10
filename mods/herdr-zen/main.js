@@ -15,6 +15,7 @@ import { agentTitle, previousSession, rememberSession } from "./switcher-model.j
 import { Switcher } from "./switcher.js";
 import { WorkspaceSwitcher } from "./workspace.js";
 import { launcherIndicator } from "./launcher-indicator.js";
+import { statusIndicator } from "./status-indicator.js";
 
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
@@ -66,17 +67,6 @@ function nextAttention() {
 
 function icon(name, size, color) {
   return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_shrink_0().text_color(color);
-}
-
-function dot(color, size = 6) {
-  return div().size(size).rounded_full().flex_shrink_0().bg(color);
-}
-
-function statusMark(status, t, size = 12) {
-  const marker = status === "working"
-    ? dot(t.working, 7).loop("opacity", { from: 0.4, to: 1, period: 1500 })
-    : dot(t[status] ?? t.dim);
-  return h_flex().size(size).flex_shrink_0().items_center().justify_center().child(marker);
 }
 
 function openEditor(target) {
@@ -336,7 +326,7 @@ export default class ZenSidebar extends View {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(label(name).text_size(12.5).when(Boolean(color), el => el.text_color(color)))
         .when(attention, el => el.child(label(context).text_size(11).text_color(t.muted))))
-      .child(statusMark(agent.status, t))
+      .child(statusIndicator(agent.status, t))
       .on_mouse_down("right", (event, cx) => this.openMenu("session", agent.address, event, cx))
       .on_click(() => {
         if (props()?.overlay) closeOverlay(props().overlay);
@@ -360,7 +350,7 @@ export default class ZenSidebar extends View {
       .when(!narrow, el => el.justify_start().child(icon("layers", 14,
         color ?? (space.active ? t.foreground : t.dim)))
         .child(label(space.name).text_size(13).when(space.active, text => text.font_semibold())))
-      .when((narrow ? working : project.hiddenWorking) > 0, el => el.child(statusMark("working", t, 10)))
+      .when((narrow ? working : project.hiddenWorking) > 0, el => el.child(statusIndicator("working", t)))
       .on_mouse_down("right", (event, cx) => this.openMenu("project", space.id, event, cx))
       .on_click(() => {
         if (!this.drag.suppressClick) run("space.select", { id: space.id });
@@ -442,11 +432,13 @@ export default class ZenSidebar extends View {
       .on_window_mouse_up("left", (_event, cx) => this.drag.clearAfterRelease(cx));
 
     if (attention.length && narrow) {
-      const title = `${attention.length} need attention`;
+      const blocked = view.attention.some(agent => agent.status === "blocked");
+      const finished = view.attention.some(agent => agent.status === "done");
+      const title = `${attention.length} need attention${finished ? " · Includes finished work" : ""}`;
       root.child(Button.new("zen-attention").h(30).w_full().h_flex().justify_center().items_center().gap(4)
         .rounded(6).text_color(t.foreground).hover(el => el.bg(t.hover))
         .accessibility_label(title).tooltip(title)
-        .child(dot(view.attention.some(agent => agent.status === "blocked") ? t.blocked : t.done))
+        .child(launcherIndicator(t, blocked ? "blocked" : "done", { alsoFinished: finished }))
         .child(div().text_size(12).child(String(attention.length)))
         .on_click(() => openOverlay({ mod: MOD, kind: "popup", width: 272,
           height: Math.min(350, 44 + 38 * attention.length), props: { attention: true } })));
