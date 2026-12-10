@@ -51,29 +51,13 @@
                   "width": 1,
                   "color": "border"
                 },
-                "corners": {
-                  "radii": [
-                    11,
-                    11,
-                    11,
-                    11
-                  ],
-                  "outside": "chrome"
-                }
+                "corners": null
               }
             }
           },
           "panel": {
             "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
+            "corners": null,
             "padding": 0
           }
         },
@@ -93,29 +77,13 @@
                   "width": 1,
                   "color": "border"
                 },
-                "corners": {
-                  "radii": [
-                    11,
-                    11,
-                    11,
-                    11
-                  ],
-                  "outside": "chrome"
-                }
+                "corners": null
               }
             }
           },
           "panel": {
             "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
+            "corners": null,
             "padding": 0
           }
         },
@@ -135,29 +103,13 @@
                   "width": 1,
                   "color": "border"
                 },
-                "corners": {
-                  "radii": [
-                    11,
-                    11,
-                    11,
-                    11
-                  ],
-                  "outside": "chrome"
-                }
+                "corners": null
               }
             }
           },
           "panel": {
             "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
+            "corners": null,
             "padding": 0
           }
         }
@@ -291,15 +243,7 @@
                 }
               ],
               "background": "background",
-              "corners": {
-                "radii": [
-                  11,
-                  11,
-                  11,
-                  11
-                ],
-                "outside": "chrome"
-              },
+              "corners": null,
               "divider": {
                 "width": 1,
                 "color": "border"
