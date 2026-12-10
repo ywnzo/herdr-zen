@@ -51,7 +51,7 @@ function statusLine(session, t) {
   return h_flex().flex_none().max_w(185).min_w(0).items_center().gap(7)
     .text_color(t.foreground).tooltip(label)
     .child(indicator(session.state, t).flex_none())
-    .child(div().min_w(0).truncate().line_height(`${t.leading}px`).child(label));
+    .when(needsAttention(session.state), el => el.child(div().min_w(0).truncate().line_height(`${t.leading}px`).child(label)));
 }
 
 function ghost(id, name, t, action) {
@@ -202,7 +202,7 @@ function panel(session, t) {
         .child(h_flex().flex_1().min_w(0).gap(8).items_center()
           .child(div().min_w(0).truncate().font_semibold().child(displayTitle))
           .child(div().flex_none().text_color(t.muted).child(program)))
-        .when(needsAttention(state), el => el.child(statusLine(session, t)))
+        .child(statusLine(session, t))
         .child(ghost(`${id}-open`, `${openLabel}: ${displayTitle}`, t, () => session.open())
           .h(28).px(6).flex_none().tooltip(openLabel).child(icon("chevron-right", 15).text_color(t.muted))))
       .when(Boolean(last), el => el.child(div().id(`${id}-last-prompt`).w_full()
