@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 OPTIONAL_BARS = {"usage-bar", "session-bar"}
 SHEET_TABS = "herdr-zen-sheet-tabs"
+SHEET_FOOTER = "herdr-zen-sheet-footer"
 INDICATOR_MODULES = ("indicator-assets.js", "status-indicator.js")
 
 
@@ -43,6 +44,18 @@ def build_sheet_tabs(source, destination):
     shutil.copytree(source, destination, ignore=shutil.ignore_patterns("gpui-kit.d.ts", "jsconfig.json"))
     (destination / "main.js").write_text(code)
     (destination / "mod.json").write_text(json.dumps({"place": "none", "title": "Zen sheet tabs"}) + "\n")
+
+
+def build_sheet_footer(source, destination):
+    """Keep the stock machine and settings controls without the top rule."""
+    code = (source / "main.js").read_text()
+    rule = ('    // A hairline like the one over Agents: a long list ends here instead of running into the footer.\n'
+            '    return h_flex().size_full().px(8).items_center().justify_between().border_t(1).border_color(t.border)')
+    if code.count(rule) != 1:
+        raise SystemExit("Unsupported sheet-side source: couldn't identify the footer's top rule")
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns("gpui-kit.d.ts", "jsconfig.json"))
+    (destination / "main.js").write_text(code.replace(rule, '    return h_flex().size_full().px(8).items_center().justify_between()'))
+    (destination / "mod.json").write_text(json.dumps({"place": "none", "title": "Zen sheet footer"}) + "\n")
 
 
 def filter_bars(value, missing):
@@ -79,6 +92,7 @@ def main():
                                 ignore=shutil.ignore_patterns("gpui-kit.d.ts", "config.json"))
 
         build_sheet_tabs(installed / "sheet-tabs", mods / SHEET_TABS)
+        build_sheet_footer(installed / "sheet-side", mods / SHEET_FOOTER)
         for name in ("herdr-zen-tabs", SHEET_TABS):
             for module in INDICATOR_MODULES:
                 shutil.copyfile(ROOT / "mods" / "herdr-zen" / module, mods / name / module)

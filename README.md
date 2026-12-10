@@ -18,7 +18,7 @@ python3 build.py dist/herdr-zen
 
 Copy the built `mods/` and `layouts/` into `~/.config/herdr-app/`. Merge the Zen sections from the built `keys.json` into your existing key bindings. Choose **Herdr Zen: Focus layout**, **Herdr Zen: Sidebar layout**, or **Zen: Mode** from the command palette.
 
-The build uses your local Chat configuration and Herdr’s installed `sheet-tabs` mod. It builds a separate Zen copy of the sheet tab bar without modifying the stock mod, and includes slots for `session-bar` and `usage-bar` when installed. Keep `dist/` local.
+The build uses your local Chat configuration and Herdr’s installed `sheet-tabs` and `sheet-side` mods. It builds Zen versions of the sheet tab bar and sidebar footer without modifying the stock mods, and includes slots for `session-bar` and `usage-bar` when installed. Keep `dist/` local.
 
 The Sidebar, Launcher, and tabs use Zen Mode’s compact status indicators: Morphing Infinity for working, Ripple for unread finishes, and a steady marker for requests that need input.
 

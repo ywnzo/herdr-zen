@@ -177,7 +177,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "sheet-side",
+            "mod": "herdr-zen-sheet-footer",
             "props": {
               "part": "foot"
             }
