@@ -1,0 +1,5 @@
+{
+  "title": "Zen Status Bar",
+  "place": "none",
+  "palette": [{ "title": "Zen: Status details", "command": "herdr-zen-status.details", "words": "Git branch quotas" }]
+}

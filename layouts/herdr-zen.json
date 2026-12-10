@@ -325,10 +325,7 @@
           "type": "block",
           "background": "popover",
           "content": {
-            "mod": "session-bar",
-            "props": {
-              "sharedQuotas": true
-            }
+            "mod": "herdr-zen-status"
           },
           "size": {
             "px": 32

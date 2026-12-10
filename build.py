@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
-OPTIONAL_BARS = {"usage-bar", "session-bar"}
+OPTIONAL_BARS = {"usage-bar"}
 SHEET_TABS = "herdr-zen-sheet-tabs"
 SHEET_FOOTER = "herdr-zen-sheet-footer"
 INDICATOR_MODULES = ("indicator-assets.js", "status-indicator.js")
