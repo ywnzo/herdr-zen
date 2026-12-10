@@ -32,6 +32,19 @@ test("Zen prompt previews omit the generated attachment instructions and keep th
   assert.equal(mode.displayPrompt(literal), literal);
 });
 
+test("Zen rejoins soft-wrapped Codex prompts while retaining paragraphs and list items", () => {
+  const wrapped = "make the reply and prompt input the same width as before\n  but allow the title to be wider.\n\n- First\n- Second";
+  assert.equal(mode.displayPrompt(wrapped, true), "make the reply and prompt input the same width as before but allow the title to be wider.\n\n- First\n- Second");
+  assert.equal(mode.displayPrompt(wrapped), wrapped);
+  const folded = 'and now the prompt is broken [Image #1] Open and view the attached image files: - "/home/user/App Data/screen…';
+  assert.equal(mode.displayPrompt(folded, true), "and now the prompt is broken [Image #1]");
+  const screen = [`› ${folded}`, "     11 +const TITLE_WIDTH = 1040;", "        ⋮", "    + Show details",
+    "    ⌕ 6 tool calls · Searched for a theme", "• I verified the layout.", "› Ask Codex to do anything"].join("\n");
+  const turn = codexScreenTurn(screen);
+  assert.equal(turn.prompt, folded);
+  assert.equal(turn.reply, "I verified the layout.");
+});
+
 test("inline image tokens determine attachment order and removing a token removes it from the send", () => {
   const first = { path: "first.png" }, second = { path: "second.png" }, deleted = { path: "deleted.png" };
   const attachments = new Map([["image-1", first], ["image-2", second], ["image-3", deleted]]);
@@ -110,6 +123,17 @@ test("Codex edit cards and tool details stay out of Zen replies", () => {
   assert.deepEqual(parse([`› ${prompt}`, ...toolRows, "• The preview is ready."]), {
     prompt, reply: "The preview is ready.",
   });
+});
+
+test("Codex browser tool cards do not replace the agent reply", () => {
+  const parse = lines => codexScreenTurn([...lines, "› Ask Codex to do anything"].join("\n"));
+  assert.deepEqual(parse(["› Check the reference", "• I’ll verify the details.", "• Opened https://example.com/reference"]), {
+    prompt: "Check the reference", reply: "I’ll verify the details.",
+  });
+  assert.deepEqual(parse(["› Check the reference", "• Opened https://example.com/reference"]), {
+    prompt: "Check the reference", reply: "", toolsOnly: true,
+  });
+  assert.equal(parse(["• Opened the reference and found the answer."]).reply, "Opened the reference and found the answer.");
 });
 
 test("a terminal peek preserves the entire reply and only matching transcript text supplies links", () => {

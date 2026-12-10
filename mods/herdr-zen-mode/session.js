@@ -6,7 +6,7 @@ import { DialogCard } from "./chat/dialogs.js";
 import { openFile } from "./chat/files.js";
 import { activeTranscript } from "./chat/native-session.js";
 import { Store } from "./chat/store.js";
-import { answerArgs, cardState, codexScreenTurn, draftImages, lastPrompt, lastReplyInfo, matchedScreenMarkdown, nativePrompt, nativeReplyInfo, replyLink, replyTarget, snapshotDraft, terminalPrompt, terminalStatus, visibleReply } from "./model.js";
+import { answerArgs, cardState, codexScreenTurn, displayPrompt, draftImages, lastPrompt, lastReplyInfo, matchedScreenMarkdown, nativePrompt, nativeReplyInfo, replyLink, replyTarget, snapshotDraft, terminalPrompt, terminalStatus, visibleReply } from "./model.js";
 
 const TERMINAL_KEYS = new Set(["up", "down", "enter", "esc"]);
 const steerTurns = globalThis[Symbol.for("herdr-zen-mode.steer-turns")] ??= new Map();
@@ -122,9 +122,20 @@ export class Session {
     const stored = lastPrompt(this.store.items);
     if (this.info.handoff || !this.info.host) {
       const transcriptPrompt = this.transcript?.terminal === this.info.terminal ? this.nativeLastPrompt : "";
-      return this.sentPrompt || this.currentScreenTurn?.prompt || transcriptPrompt || stored;
+      const screenPrompt = this.currentScreenTurn?.prompt;
+      const samePrompt = transcriptPrompt && oneLine(screenPrompt) === oneLine(transcriptPrompt);
+      return this.sentPrompt || (samePrompt ? transcriptPrompt : screenPrompt) || transcriptPrompt || stored;
     }
     return this.sentPrompt || stored;
+  }
+
+  get promptDisplay() {
+    const turn = steerTurns.get(this.info.id);
+    if (turn?.initialDisplay !== undefined) return turn.initialDisplay;
+    const prompt = this.prompt;
+    const softWrapped = this.info.terminalProvider === "codex" && prompt !== this.nativeLastPrompt
+      && (turn || (!this.sentPrompt && prompt === this.currentScreenTurn?.prompt));
+    return displayPrompt(prompt, Boolean(softWrapped));
   }
 
   get steers() {
@@ -413,6 +424,7 @@ export class Session {
     const target = mode === "steer" ? this.steerTarget : this.target;
     if ((!text && !images.length) || !target || this.action) return;
     const initialPrompt = this.prompt;
+    const initialDisplay = this.promptDisplay;
     const submittedContent = JSON.stringify(this.input.content());
     const draft = text || "Image attachment";
     const previouslyHeld = this.waitingForReply;
@@ -435,7 +447,7 @@ export class Session {
         sent = true;
         for (const image of images) image.sent = true;
         if (target.mode === "steer") {
-          const turn = steerTurns.get(this.info.id) ?? { initial: initialPrompt, messages: [] };
+          const turn = steerTurns.get(this.info.id) ?? { initial: initialPrompt, initialDisplay, messages: [] };
           turn.messages.push({ text: draft, submitted });
           steerTurns.set(this.info.id, turn);
         } else if (target.mode !== "followUp") {
@@ -470,8 +482,12 @@ export class Session {
 
   checkSteers(prompt) {
     const turn = steerTurns.get(this.info.id);
-    if (turn && prompt && prompt !== turn.initial &&
-      !turn.messages.some(message => message.submitted === prompt || message.text === prompt)) this.forgetSteers();
+    if (!turn || !prompt) return;
+    const displayed = oneLine(displayPrompt(prompt, this.info.terminalProvider === "codex"));
+    if (displayed !== oneLine(turn.initialDisplay ?? displayPrompt(turn.initial)) &&
+      !turn.messages.some(message => oneLine(displayPrompt(message.submitted)) === displayed || oneLine(message.text) === displayed)) {
+      this.forgetSteers();
+    }
   }
 
   forgetSteers() {

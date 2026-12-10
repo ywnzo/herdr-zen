@@ -1,4 +1,4 @@
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextView, h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, focused, layout, notify, openOverlay, panes, props, run, setShared, settings, shared, spaces, terminals, theme } from "herdr";
 import { alpha, icon, monoFont } from "./chat/util.js";
@@ -8,6 +8,7 @@ import { cardState, compactPreview, displayPrompt, editTileLayout, fitReplySumma
 import { openSession, Session } from "./session.js";
 
 const CONTENT_WIDTH = 736;
+const TITLE_WIDTH = 1040;
 const CONTENT_PADDING = 32;
 const PREVIEW_INTERVAL = 1000;
 const BACKGROUND_PREVIEW_INTERVAL = 12000;
@@ -50,28 +51,12 @@ function statusLabel(session) {
 
 function indicator(state, t, size = TILE_INDICATOR_SIZE) {
   const tone = t[STATES[state][1]];
-  const slot = h_flex().size(size).flex_none().relative().items_center().justify_center();
-  const layer = () => h_flex().absolute().inset_0().items_center().justify_center();
-  if (state === "working") {
-    // The native renderer animates opacity and dimensions. Blend the two silhouettes in place.
-    const period = 2500;
-    const circle = div().size(size * .46).rounded_full().border_1().border_color(tone)
-      .loop("width", { from: size * .5, to: size * .26, period })
-      .loop("opacity", { from: 1, to: 0, period });
-    const infinity = svg("mods/herdr-zen-mode/icons/infinity.svg").size(size).text_color(tone)
-      .loop("opacity", { from: 0, to: 1, period });
-    return slot.child(layer().child(circle)).child(layer().child(infinity));
+  if (state === "working" || state === "ready") {
+    const palette = t.dark === false ? "paper" : /^#(?:e5c07b|76a8ff)$/i.test(tone) ? "graphite" : "kiln";
+    // A stable image ID lets Herdr retain the animation frame across view redraws.
+    return image(`mods/herdr-zen-mode/icons/${state}-${palette}.webp`).id(`indicator-${state}`).size(size).flex_none();
   }
-  if (state === "ready") {
-    const small = size * .33;
-    const large = size * .92;
-    const period = 2400;
-    const ring = (from, to, startAlpha, endAlpha) => layer().child(div().size(from).rounded_full().border_1().border_color(tone)
-      .loop("width", { from, to, period, easing: "linear" })
-      .loop("height", { from, to, period, easing: "linear" })
-      .loop("opacity", { from: startAlpha, to: endAlpha, period, easing: "linear" }));
-    return slot.child(ring(small, large, .96, .08)).child(ring(large, small, .08, .96));
-  }
+  const slot = h_flex().size(size).flex_none().items_center().justify_center();
   const dot = div().size(size * .48).rounded_full();
   return slot.child(state === "question" ? dot.border_1().border_color(tone) : dot.bg(tone));
 }
@@ -88,7 +73,7 @@ function sessionHeading(session, t, title, program) {
   const { id } = session.info;
   const measure = session.headingMeasure?.title === title ? session.headingMeasure : null;
   const statusLabelWidth = needsAttention(session.state) ? 7 + statusLabel(session).length * t.size * .62 : 0;
-  const available = Math.min(t.viewportWidth || CONTENT_WIDTH, CONTENT_WIDTH) - CONTENT_PADDING * 2
+  const available = Math.min(t.viewportWidth || TITLE_WIDTH, TITLE_WIDTH) - CONTENT_PADDING * 2
     - 2 * (SESSION_OPEN_WIDTH + HEADER_EDGE_GAP) - HEADER_INDICATOR_GAP - HEADER_INDICATOR_SIZE - statusLabelWidth;
   const widthAtBaseSize = measure?.width ?? Math.max(1, [...title].length * TITLE_MEASURE_SIZE * .54);
   const minimum = Math.min(t.heading, Math.max(20, Math.round(t.heading * .65)));
@@ -245,29 +230,29 @@ function panel(session, t) {
   const needsDialog = state === "approval" || state === "question";
   const openLabel = state === "blocked" ? "Open terminal" : "Open session";
   const excerpt = needsDialog ? null : preview(session, t, native, state);
-  const last = displayPrompt(session.prompt);
+  const last = session.promptDisplay;
   const steers = session.steers;
   const steersExpanded = session.expandedSteers === steers;
   const visible = visibleSteers(steers, steersExpanded);
   const olderSteers = steers.length - 1;
   const steerLabel = steersExpanded ? "Hide earlier steers" : `Show earlier steers (${olderSteers})`;
-  const header = h_flex().w_full().min_w(0).items_center().gap(HEADER_EDGE_GAP)
+  const header = h_flex().w_full().min_w(0).px(CONTENT_PADDING).items_center().gap(HEADER_EDGE_GAP)
     .child(div().w(SESSION_OPEN_WIDTH).flex_none())
     .child(sessionHeading(session, t, displayTitle, program))
     .child(ghost(`${id}-open`, `${openLabel}: ${displayTitle}`, t, () => session.open())
       .size(SESSION_OPEN_WIDTH).px(0).justify_center().flex_none().tooltip(openLabel)
       .child(icon("chevron-right", 15).text_color(t.muted)));
-  const promptHistory = v_flex().w_full().gap(4)
+  const promptHistory = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).gap(4)
     .when(Boolean(last), el => el.child(div().id(`${id}-last-prompt`).w_full()
       .text_center().line_height(`${t.leading}px`).text_color(t.muted).child(last)))
-    .when(olderSteers > 0, el => el.child(h_flex().child(ghost(`${id}-steer-history-toggle`, steerLabel, t, (_event, cx) => {
+    .when(olderSteers > 0, el => el.child(h_flex().justify_center().child(ghost(`${id}-steer-history-toggle`, steerLabel, t, (_event, cx) => {
       session.expandedSteers = steersExpanded ? null : steers;
       cx.notify();
     }).h(25).px(0).text_color(t.muted).child(steerLabel))))
-    .children(visible.rows.map(({ text }, index) => h_flex().id(`${id}-steer-history-${visible.start + index}`).gap(8).items_start()
+    .children(visible.rows.map(({ text }, index) => h_flex().id(`${id}-steer-history-${visible.start + index}`).w_full().gap(8).items_start().justify_center()
       .child(div().flex_none().text_color(t.muted).child("Steer"))
-      .child(div().flex_1().min_w(0).line_height(`${t.leading}px`).child(displayPrompt(text)))));
-  const content = v_flex().w_full().min_w(0).gap(12)
+      .child(div().min_w(0).text_center().line_height(`${t.leading}px`).child(displayPrompt(text)))));
+  const content = v_flex().w_full().min_w(0).max_w(CONTENT_WIDTH).px(CONTENT_PADDING).gap(12)
     .when(Boolean(excerpt), el => el.child(excerpt))
     .when(Boolean(session.info.subagents?.length), el => el.child(subagentPanel(session, t)))
     .when(needsDialog, el => el.child(dialogPanel(session, t)))
@@ -276,8 +261,8 @@ function panel(session, t) {
       .children([["up", "Up"], ["down", "Down"], ["enter", "Enter"], ["esc", "Esc"]].map(([key, name]) =>
         ghost(`${id}-${key}`, `Send ${name} to terminal`, t, (_event, cx) => session.terminalKey(key, cx)).child(name)))));
   const hasContent = Boolean(excerpt || session.info.subagents?.length || needsDialog || session.error || state === "blocked");
-  return v_flex().id(id).w_full().min_w(0).gap(READING_SECTION_GAP)
-    .child(v_flex().gap(TITLE_PROMPT_GAP).child(header)
+  return v_flex().id(id).w_full().min_w(0).items_center().gap(READING_SECTION_GAP)
+    .child(v_flex().w_full().items_center().gap(TITLE_PROMPT_GAP).child(header)
       .when(Boolean(last || visible.rows.length), el => el.child(promptHistory)))
     .when(hasContent, el => el.child(content));
 }
@@ -661,7 +646,8 @@ export default class ZenMode extends View {
     const zoom = config.zoom || 1;
     const heading = Math.round(Math.min(type.size * 3.8,
       Math.max(type.size * 2.4, type.size * 1.2 + this.viewportWidth * .025)));
-    const t = { ...palette, ...type, zoom, heading, headingLine: Math.ceil(heading * 1.18), viewportWidth: this.viewportWidth };
+    const t = { ...palette, ...type, zoom, dark: config.dark, heading,
+      headingLine: Math.ceil(heading * 1.18), viewportWidth: this.viewportWidth };
     if (this.tileMenu) return this.renderTileMenu(t);
     if (this.sessionPicker) return this.renderSessionPicker(t);
     const tileLayout = shared(TILE_LAYOUT) ?? {};
@@ -682,14 +668,15 @@ export default class ZenMode extends View {
       + Math.max(SESSION_OPEN_WIDTH, t.headingLine) + t.leading * 6
       + (composer ? READING_SECTION_GAP + Math.max(27, t.leading + 6) : 0) : 80;
     const inset = readingInset(this.viewportHeight, active ? this.dockHeight : 0, titlebarHeight, baselineHeight);
-    const body = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).pt(inset).pb(12).gap(READING_SECTION_GAP).flex_none();
+    const body = v_flex().w_full().max_w(TITLE_WIDTH).items_center().pt(inset).pb(12).gap(READING_SECTION_GAP).flex_none();
     let dock = null;
     if (active) {
       const tiles = ids.map(id => this.cards.get(id));
       const rowWidth = tiles.length * (SESSION_TILE_WIDTH + SESSION_TILE_GAP) - SESSION_TILE_GAP;
       const overflow = rowWidth > (this.tileDockWidth ?? SESSION_STRIP_MAX_WIDTH) - 2 * CONTENT_PADDING + 0.5;
       body.child(panel(active, t).flex_none())
-        .when(composer, el => el.child(prompt(active, t, () => this.modeFocus.focus()).flex_none()));
+        .when(composer, el => el.child(v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).flex_none()
+          .child(prompt(active, t, () => this.modeFocus.focus()))));
       dock = v_flex().id("zen-tile-dock").relative().w_full().max_w(SESSION_STRIP_MAX_WIDTH).px(CONTENT_PADDING).pt(4).pb(6)
         .on_size_change(({ width, height }, cx) => {
           const logicalHeight = Math.round(height / zoom);

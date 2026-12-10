@@ -110,11 +110,20 @@ export function terminalPrompt(text, paths) {
   return text ? `${text}\n\n${attachments}` : attachments;
 }
 
-export function displayPrompt(text) {
+// Codex can fold a whole prompt into one row and clip the quoted path.
+const FOLDED_PROMPT_ATTACHMENT = /(?:^|[ \t]+)Open and view the attached image files:[ \t]+[-•][ \t]+"(?:\/|[a-z]:\\\\)[^\n]*(?:…|\.{3}|")\s*$/i;
+
+export function displayPrompt(text, softWrapped = false) {
   // The terminal can wrap paths across rows, so match the quoted list as a whole.
   const attachments = /(?:^|\n)[ \t]*Open and view the attached image files:(?:\s*\n[ \t]*[-•][ \t]+"(?:\/|[a-z]:\\\\)(?:\\.|[^"\\])*")+\s*$/i;
-  const start = text.search(attachments);
-  return start === -1 ? text : text.slice(0, start).trimEnd() || "Image attachment";
+  let start = text.search(attachments);
+  if (start === -1 && softWrapped) start = text.search(FOLDED_PROMPT_ATTACHMENT);
+  const prompt = start === -1 ? text : text.slice(0, start).trimEnd() || "Image attachment";
+  if (!softWrapped || /^[ \t]*(?:\x60{3}|~{3})/m.test(prompt)) return prompt;
+  return prompt.split(/(\n[ \t]*\n)/).map(paragraph =>
+    /^[ \t]*(?:[-*+]\s|\d+[.)]\s|[>#])/m.test(paragraph)
+      ? paragraph : paragraph.replace(/(?<=\S)[ \t]*\n[ \t]*(?=\S)/g, " "),
+  ).join("");
 }
 
 export function draftImages(tokens, attachments) {
@@ -162,7 +171,7 @@ export function codexScreenTurn(screen) {
   let recognized = false;
   let sawTools = false;
   const assistantRow = /^\s{0,1}[•●]\s+(.+)$/;
-  const toolDetails = /^\s*(?:[•●]\s+)?(?:Show|Hide) details\s*$/i;
+  const toolDetails = /^\s*(?:[+•●]\s+)?(?:Show|Hide) details\s*$/i;
   const toolSummary = /^(?:\d+ tool calls?\b|(?:Ran|Running|Called|Explored|Edited)\b)/;
   const hasToolDetails = index => {
     for (let i = index + 1; i < lines.length; i++) {
@@ -179,7 +188,7 @@ export function codexScreenTurn(screen) {
   for (const [index, raw] of lines.entries()) {
     const user = raw.match(input);
     const assistant = raw.match(assistantRow);
-    const folded = raw.match(/^\s*▸\s+(.+)$/);
+    const folded = raw.match(/^\s*[▸⌕]\s+(.+)$/);
     if (user && user[1].trim()) {
       finishPrompt();
       pendingPrompt = [user[1].trim()];
@@ -187,6 +196,10 @@ export function codexScreenTurn(screen) {
       capture = pendingPrompt;
       recognized = true;
       sawTools = false;
+      if (FOLDED_PROMPT_ATTACHMENT.test(user[1])) {
+        finishPrompt();
+        capture = null;
+      }
     } else if (toolDetails.test(raw) || (folded && toolSummary.test(folded[1]))) {
       finishPrompt();
       capture = null;
@@ -198,6 +211,7 @@ export function codexScreenTurn(screen) {
       const progress = terminalActivity(message);
       if (progress) activity = progress;
       else if (/^(?:Edited|Added|Deleted)\s+.+\(\+\d+\s+[-−]\d+\)/.test(message)
+        || /^Opened https?:\/\/\S+\s*$/.test(message)
         || (toolSummary.test(message) && hasToolDetails(index))) sawTools = true;
       else if (!/^::[\w-]+\{/i.test(message)) {
         reply = [message.trim()];
