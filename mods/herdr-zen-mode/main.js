@@ -12,7 +12,9 @@ const CONTENT_PADDING = 32;
 const PREVIEW_INTERVAL = 1000;
 const BACKGROUND_PREVIEW_INTERVAL = 12000;
 const MAX_BACKGROUND_PREVIEWS = 2;
-const SUMMARY_BLOCK_GAP = 10;
+const TITLE_PROMPT_GAP = 30;
+const READING_SECTION_GAP = 39;
+const SUMMARY_BLOCK_GAP = 14;
 const SUMMARY_TOGGLE_HEIGHT = 26;
 const SESSION_TILE_WIDTH = 148;
 const SESSION_TILE_GAP = 5;
@@ -94,10 +96,11 @@ function preview(session, t, terminal, state) {
       .font_family(monoFont()).px(12).py(10).rounded(6).bg(t.surface) : null;
   }
   const message = replyMarkdown(text, terminal && state !== "working" && !session.transcriptReply);
+  if (!message) return null;
   const id = session.info.id;
-  const parts = message ? mdChunks(message) : [];
+  const parts = mdChunks(message);
   const short = replyPreview(parts);
-  const expanded = Boolean(message && session.replyExpanded);
+  const expanded = Boolean(session.replyExpanded);
   const heights = session.summaryChunkHeights ?? [];
   const live = state === "working" || state === "connecting";
   const height = live ? replySummaryHeight(t.leading)
@@ -123,7 +126,7 @@ function preview(session, t, terminal, state) {
       .when(!expanded, el => el.h(Math.ceil(fit.height)).overflow_hidden())
       .child(markdown))
     .when(!expanded && overflow && fit.count === 0, el => el.child(readableText(compactPreview(message)).truncate()))
-    .when(Boolean(message && (expanded || short.truncated || overflow)), el => el.child(h_flex().flex_none()
+    .when(expanded || short.truncated || overflow, el => el.child(h_flex().flex_none()
       .child(ghost(`${id}-message-toggle`, label, t, (_event, cx) => {
         session.replyExpanded = !expanded;
         cx.notify();
@@ -219,33 +222,38 @@ function panel(session, t) {
   const visible = visibleSteers(steers, steersExpanded);
   const olderSteers = steers.length - 1;
   const steerLabel = steersExpanded ? "Hide earlier steers" : `Show earlier steers (${olderSteers})`;
-  return v_flex().id(id).w_full().min_w(0).gap(16).pb(10)
-    .child(v_flex().gap(4)
-      .child(h_flex().w_full().min_w(0).items_center().gap(8)
-        .child(div().w(SESSION_OPEN_WIDTH).flex_none())
-        .child(h_flex().flex_1().min_w(0).gap(10).items_center().justify_center()
-          .child(div().min_w(0).text_center().whitespace_normal().font_family("Noto Serif").text_size(t.heading)
-            .line_height(`${t.headingLine}px`).tooltip(program ? `${displayTitle} · ${program}` : displayTitle).child(displayTitle))
-          .child(statusLine(session, t)))
-        .child(ghost(`${id}-open`, `${openLabel}: ${displayTitle}`, t, () => session.open())
-          .size(SESSION_OPEN_WIDTH).px(0).justify_center().flex_none().tooltip(openLabel)
-          .child(icon("chevron-right", 15).text_color(t.muted))))
-      .when(Boolean(last), el => el.child(div().id(`${id}-last-prompt`).w_full()
-        .pt(6).text_center().line_height(`${t.leading}px`).text_color(t.muted).child(last)))
-      .when(olderSteers > 0, el => el.child(h_flex().child(ghost(`${id}-steer-history-toggle`, steerLabel, t, (_event, cx) => {
-        session.expandedSteers = steersExpanded ? null : steers;
-        cx.notify();
-      }).h(25).px(0).text_color(t.muted).child(steerLabel))))
-      .children(visible.rows.map(({ text }, index) => h_flex().id(`${id}-steer-history-${visible.start + index}`).gap(8).items_start()
-        .child(div().flex_none().text_color(t.muted).child("Steer"))
-        .child(div().flex_1().min_w(0).line_height(`${t.leading}px`).child(displayPrompt(text))))))
-    .children(excerpt ? [excerpt] : [])
+  const header = h_flex().w_full().min_w(0).items_center().gap(8)
+    .child(div().w(SESSION_OPEN_WIDTH).flex_none())
+    .child(h_flex().flex_1().min_w(0).gap(10).items_center().justify_center()
+      .child(div().min_w(0).text_center().whitespace_normal().font_family("Noto Serif").text_size(t.heading)
+        .line_height(`${t.headingLine}px`).tooltip(program ? `${displayTitle} · ${program}` : displayTitle).child(displayTitle))
+      .child(statusLine(session, t)))
+    .child(ghost(`${id}-open`, `${openLabel}: ${displayTitle}`, t, () => session.open())
+      .size(SESSION_OPEN_WIDTH).px(0).justify_center().flex_none().tooltip(openLabel)
+      .child(icon("chevron-right", 15).text_color(t.muted)));
+  const promptHistory = v_flex().w_full().gap(4)
+    .when(Boolean(last), el => el.child(div().id(`${id}-last-prompt`).w_full()
+      .text_center().line_height(`${t.leading}px`).text_color(t.muted).child(last)))
+    .when(olderSteers > 0, el => el.child(h_flex().child(ghost(`${id}-steer-history-toggle`, steerLabel, t, (_event, cx) => {
+      session.expandedSteers = steersExpanded ? null : steers;
+      cx.notify();
+    }).h(25).px(0).text_color(t.muted).child(steerLabel))))
+    .children(visible.rows.map(({ text }, index) => h_flex().id(`${id}-steer-history-${visible.start + index}`).gap(8).items_start()
+      .child(div().flex_none().text_color(t.muted).child("Steer"))
+      .child(div().flex_1().min_w(0).line_height(`${t.leading}px`).child(displayPrompt(text)))));
+  const content = v_flex().w_full().min_w(0).gap(12)
+    .when(Boolean(excerpt), el => el.child(excerpt))
     .when(Boolean(session.info.subagents?.length), el => el.child(subagentPanel(session, t)))
     .when(needsDialog, el => el.child(dialogPanel(session, t)))
     .when(Boolean(session.error), el => el.child(div().text_size(t.size).text_color(t.ansi1).child(session.error.slice(0, 400))))
     .when(state === "blocked", el => el.child(h_flex().gap(5).flex_wrap()
       .children([["up", "Up"], ["down", "Down"], ["enter", "Enter"], ["esc", "Esc"]].map(([key, name]) =>
         ghost(`${id}-${key}`, `Send ${name} to terminal`, t, (_event, cx) => session.terminalKey(key, cx)).child(name)))));
+  const hasContent = Boolean(excerpt || session.info.subagents?.length || needsDialog || session.error || state === "blocked");
+  return v_flex().id(id).w_full().min_w(0).gap(READING_SECTION_GAP)
+    .child(v_flex().gap(TITLE_PROMPT_GAP).child(header)
+      .when(Boolean(last || visible.rows.length), el => el.child(promptHistory)))
+    .when(hasContent, el => el.child(content));
 }
 
 function sessionStrip(items, active, t, pinned, drag, strip) {
@@ -644,10 +652,11 @@ export default class ZenMode extends View {
     const composer = active && ["ready", "working", "connecting"].includes(active.state);
     const titlebarHeight = layout()?.children?.find(block => block.id === "zen-tab-bar")?.size?.px ?? 0;
     // Center the usual one-line composer and short reply once, independent of streamed content.
-    const baselineHeight = active ? 58 + Math.max(SESSION_OPEN_WIDTH, t.headingLine) + t.leading * 6
-      + (composer ? Math.max(27, t.leading + 6) : 0) : 80;
+    const baselineHeight = active ? TITLE_PROMPT_GAP + READING_SECTION_GAP
+      + Math.max(SESSION_OPEN_WIDTH, t.headingLine) + t.leading * 6
+      + (composer ? READING_SECTION_GAP + Math.max(27, t.leading + 6) : 0) : 80;
     const inset = readingInset(this.viewportHeight, active ? this.dockHeight : 0, titlebarHeight, baselineHeight);
-    const body = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).pt(inset).pb(12).gap(14).flex_none();
+    const body = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).pt(inset).pb(12).gap(READING_SECTION_GAP).flex_none();
     let dock = null;
     if (active) {
       const tiles = ids.map(id => this.cards.get(id));
