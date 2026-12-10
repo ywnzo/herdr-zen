@@ -7,7 +7,7 @@ import { ProjectDrag } from "./drag.js";
 import { cardState, compactPreview, displayPrompt, editTileLayout, fitReplySummary, focusedTileTarget, hiddenTileIds, isFinished, moveTileLayout, needsAttention, nextAttentionTile, orderedTileIds, panelTitle, modeTypography, readingInset, replyMarkdown, replyPreview, replyPreviewHeight, replySummaryHeight, selectedSession, sessions, stableSessionOrder, stepTile, tileScrollTarget, trackpadTileStep, visibleSteers, visibleTileSelection } from "./model.js";
 import { openSession, Session } from "./session.js";
 
-const CONTENT_WIDTH = 850;
+const CONTENT_WIDTH = 736;
 const CONTENT_PADDING = 32;
 const PREVIEW_INTERVAL = 1000;
 const BACKGROUND_PREVIEW_INTERVAL = 12000;
@@ -17,6 +17,9 @@ const SUMMARY_TOGGLE_HEIGHT = 26;
 const SESSION_TILE_WIDTH = 148;
 const SESSION_TILE_GAP = 5;
 const SESSION_STRIP_MAX_WIDTH = 1160;
+const TILE_INDICATOR_SIZE = 14;
+const HEADER_INDICATOR_SIZE = 32;
+const SESSION_OPEN_WIDTH = 28;
 // Some layouts deliver the shifted character with the Shift modifier folded in.
 const SHIFTED_DIGITS = "!@#$%^&*()";
 const TILE_SHORTCUTS = Array.from("1234567890", (digit, i) => ({
@@ -39,18 +42,39 @@ function statusLabel(session) {
   return isFinished(session.state, session.info.status) ? "Finished" : STATES[session.state][0];
 }
 
-function indicator(state, t) {
+function indicator(state, t, size = TILE_INDICATOR_SIZE) {
   const tone = t[STATES[state][1]];
-  if (state === "working") return svg("mods/workspace-chrome/spinner.svg").size(10).text_color(tone).spin(900);
-  const dot = div().size(7).flex_none().rounded_full();
-  return state === "question" ? dot.border_1().border_color(tone) : dot.bg(tone);
+  const slot = h_flex().size(size).flex_none().relative().items_center().justify_center();
+  const layer = () => h_flex().absolute().inset_0().items_center().justify_center();
+  if (state === "working") {
+    // The native renderer animates opacity and dimensions. Blend the two silhouettes in place.
+    const period = 2500;
+    const circle = div().size(size * .46).rounded_full().border_1().border_color(tone)
+      .loop("width", { from: size * .5, to: size * .26, period })
+      .loop("opacity", { from: 1, to: 0, period });
+    const infinity = svg("mods/herdr-zen-mode/icons/infinity.svg").size(size).text_color(tone)
+      .loop("opacity", { from: 0, to: 1, period });
+    return slot.child(layer().child(circle)).child(layer().child(infinity));
+  }
+  if (state === "ready") {
+    const small = size * .33;
+    const large = size * .92;
+    const period = 2400;
+    const ring = (from, to, startAlpha, endAlpha) => layer().child(div().size(from).rounded_full().border_1().border_color(tone)
+      .loop("width", { from, to, period, easing: "linear" })
+      .loop("height", { from, to, period, easing: "linear" })
+      .loop("opacity", { from: startAlpha, to: endAlpha, period, easing: "linear" }));
+    return slot.child(ring(small, large, .96, .08)).child(ring(large, small, .08, .96));
+  }
+  const dot = div().size(size * .48).rounded_full();
+  return slot.child(state === "question" ? dot.border_1().border_color(tone) : dot.bg(tone));
 }
 
 function statusLine(session, t) {
   const label = statusLabel(session);
   return h_flex().flex_none().max_w(185).min_w(0).items_center().gap(7)
     .text_color(t.foreground).tooltip(label)
-    .child(indicator(session.state, t).flex_none())
+    .child(indicator(session.state, t, HEADER_INDICATOR_SIZE))
     .when(needsAttention(session.state), el => el.child(div().min_w(0).truncate().line_height(`${t.leading}px`).child(label)));
 }
 
@@ -95,7 +119,6 @@ function preview(session, t, terminal, state) {
         .on_link_click((url, cx) => session.openLink(url, cx)))));
   const label = expanded ? "Show less" : "Show full message";
   return v_flex().id(`${id}-message`).w_full().min_w(0).flex_none()
-    .when(!expanded, el => el.min_h(height + SUMMARY_TOGGLE_HEIGHT))
     .child(v_flex().id(`${id}-summary`).w_full().flex_none()
       .when(!expanded, el => el.h(Math.ceil(fit.height)).overflow_hidden())
       .child(markdown))
@@ -176,7 +199,7 @@ function subagentPanel(session, t) {
       const title = panelTitle(child.title, child.project);
       return ghost(`${root}-subagent-${child.id}`, `Open ${title}, ${label}`, t, () => openSession(child))
         .h(28).w_full().min_w(0).justify_start().pl(12 + Math.min(depth, 4) * 14)
-        .child(h_flex().w(10).flex_none().items_center().justify_center().child(indicator(state, t)))
+        .child(indicator(state, t))
         .child(div().min_w(0).flex_1().truncate().child(title))
         .child(div().flex_none().text_color(t.muted).child(label));
     })));
@@ -198,15 +221,17 @@ function panel(session, t) {
   const steerLabel = steersExpanded ? "Hide earlier steers" : `Show earlier steers (${olderSteers})`;
   return v_flex().id(id).w_full().min_w(0).gap(16).pb(10)
     .child(v_flex().gap(4)
-      .child(h_flex().w_full().min_w(0).items_center().justify_between().gap(8)
-        .child(h_flex().flex_1().min_w(0).gap(8).items_center()
-          .child(div().min_w(0).truncate().font_semibold().child(displayTitle))
-          .child(div().flex_none().text_color(t.muted).child(program)))
-        .child(statusLine(session, t))
+      .child(h_flex().w_full().min_w(0).items_center().gap(8)
+        .child(div().w(SESSION_OPEN_WIDTH).flex_none())
+        .child(h_flex().flex_1().min_w(0).gap(10).items_center().justify_center()
+          .child(div().min_w(0).text_center().whitespace_normal().font_family("Noto Serif").text_size(t.heading)
+            .line_height(`${t.headingLine}px`).tooltip(program ? `${displayTitle} · ${program}` : displayTitle).child(displayTitle))
+          .child(statusLine(session, t)))
         .child(ghost(`${id}-open`, `${openLabel}: ${displayTitle}`, t, () => session.open())
-          .h(28).px(6).flex_none().tooltip(openLabel).child(icon("chevron-right", 15).text_color(t.muted))))
+          .size(SESSION_OPEN_WIDTH).px(0).justify_center().flex_none().tooltip(openLabel)
+          .child(icon("chevron-right", 15).text_color(t.muted))))
       .when(Boolean(last), el => el.child(div().id(`${id}-last-prompt`).w_full()
-        .line_height(`${t.leading}px`).text_color(t.muted).child(last)))
+        .pt(6).text_center().line_height(`${t.leading}px`).text_color(t.muted).child(last)))
       .when(olderSteers > 0, el => el.child(h_flex().child(ghost(`${id}-steer-history-toggle`, steerLabel, t, (_event, cx) => {
         session.expandedSteers = steersExpanded ? null : steers;
         cx.notify();
@@ -235,17 +260,13 @@ function sessionStrip(items, active, t, pinned, drag, strip) {
       const isPinned = pinned.has(id);
       const dropSide = drag.target?.key === id ? drag.target.side : null;
       const marker = () => div().absolute().top(2).bottom(2).w(2).rounded_full().bg(t.accent);
-      const mark = indicator(session.state, t);
-      if (isFinished(session.state, session.info.status)) {
-        mark.loop("opacity", { from: 0.4, to: 1, period: 1500 });
-      }
       return h_flex().id(`zen-tile-${id}`).relative().flex_none()
         .when(index === 0, el => el.ml_auto())
         .when(index === items.length - 1, el => el.mr_auto())
         .on_mouse_down("right", (event, cx) => strip.openMenu(id, event.position, cx))
         .child(Button.new(`zen-session-${id}`).tab_stop(true).h_flex().flex_none().items_center().justify_start().gap(7)
           .w(SESSION_TILE_WIDTH).h(height).px(8).py(0).rounded(5).border_1().border_color(alpha(t.border, 0))
-          .when(selected, el => el.bg(t.selected)).text_size(t.size).text_color(t.foreground)
+          .text_size(t.size).text_color(t.foreground)
           .hover(el => el.bg(t.hover))
           .focus(el => el.border_color(t.accent))
           .accessibility_label(`${label}, ${statusLabel(session)}${selected ? ", selected" : ""}${isPinned ? ", pinned" : ""}`)
@@ -259,9 +280,10 @@ function sessionStrip(items, active, t, pinned, drag, strip) {
           .on_mouse_up("left", (event, cx) => drag.release(id, event, cx))
           .on_hover((hovered, cx) => { if (!hovered) drag.leave(id, cx); })
           .on_click((_event, cx) => { if (!drag.suppressClick) strip.select(id, cx); })
-          .child(h_flex().w(10).flex_none().items_center().justify_center().child(mark))
+          .child(indicator(session.state, t))
           .child(div().flex_1().min_w(0).truncate().font_medium().line_height(`${t.leading}px`).child(label))
           .when(isPinned, el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.muted))))
+        .when(selected, el => el.child(div().absolute().bottom(0).left(8).right(8).h(1).bg(t.accent)))
         .when(dropSide === "before", el => el.child(marker().left(0)))
         .when(dropSide === "after", el => el.child(marker().right(0)));
     }));
@@ -292,6 +314,7 @@ export default class ZenMode extends View {
     this.initialTerminal = focus?.terminal || focus?.agent;
     this.previewReads = new Set();
     this.viewportHeight = 0;
+    this.viewportWidth = 0;
     this.dockHeight = 0;
     this.drag = new ProjectDrag(
       (id, target, side) => {
@@ -602,7 +625,9 @@ export default class ZenMode extends View {
     const config = settings();
     const type = modeTypography(config);
     const zoom = config.zoom || 1;
-    const t = { ...palette, ...type, zoom };
+    const heading = Math.round(Math.min(type.size * 3.8,
+      Math.max(type.size * 2.4, type.size * 1.2 + this.viewportWidth * .025)));
+    const t = { ...palette, ...type, zoom, heading, headingLine: Math.ceil(heading * 1.18) };
     if (this.tileMenu) return this.renderTileMenu(t);
     if (this.sessionPicker) return this.renderSessionPicker(t);
     const tileLayout = shared(TILE_LAYOUT) ?? {};
@@ -619,10 +644,10 @@ export default class ZenMode extends View {
     const composer = active && ["ready", "working", "connecting"].includes(active.state);
     const titlebarHeight = layout()?.children?.find(block => block.id === "zen-tab-bar")?.size?.px ?? 0;
     // Center the usual one-line composer and short reply once, independent of streamed content.
-    const baselineHeight = active ? 62 + t.leading + replySummaryHeight(t.leading) + SUMMARY_TOGGLE_HEIGHT
-      + (composer ? Math.max(27, t.leading + 6) + 12 : 0) : 80;
+    const baselineHeight = active ? 58 + Math.max(SESSION_OPEN_WIDTH, t.headingLine) + t.leading * 6
+      + (composer ? Math.max(27, t.leading + 6) : 0) : 80;
     const inset = readingInset(this.viewportHeight, active ? this.dockHeight : 0, titlebarHeight, baselineHeight);
-    const body = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).pt(inset).pb(12).gap(8).flex_none();
+    const body = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).pt(inset).pb(12).gap(14).flex_none();
     let dock = null;
     if (active) {
       const tiles = ids.map(id => this.cards.get(id));
@@ -681,10 +706,12 @@ export default class ZenMode extends View {
       .text_size(type.size).line_height(`${type.leading}px`).text_color(t.foreground)
       .child(v_flex().id("zen-reading-viewport").flex_1().min_h(0).min_w(0).overflow_y_scrollbar().mode("hover")
         .on_scroll_wheel(wheel)
-        .on_size_change(({ height }, cx) => {
+        .on_size_change(({ height, width }, cx) => {
           const logicalHeight = Math.round(height / zoom);
-          if (logicalHeight === this.viewportHeight) return;
+          const logicalWidth = Math.round(width / zoom);
+          if (logicalHeight === this.viewportHeight && logicalWidth === this.viewportWidth) return;
           this.viewportHeight = logicalHeight;
+          this.viewportWidth = logicalWidth;
           cx.notify();
         })
         .child(v_flex().id("zen-reading-content").w_full().min_h(this.viewportHeight).items_center().flex_none()

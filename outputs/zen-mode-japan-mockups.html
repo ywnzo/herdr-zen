@@ -152,12 +152,14 @@
     animation: none;
     color: var(--done);
   }
+  [data-layout="garden"] .identity .status { align-self: center; line-height: 1; }
+  [data-layout="garden"] .identity .status > .mark { inline-size: 2rem; block-size: 2rem; }
   [data-layout="garden"] [data-state="working"] > .mark { color: var(--working); }
   [data-layout="garden"] [data-state="question"] > .mark { color: var(--blocked); }
   [data-layout="garden"] [data-state="question"] > .mark::before {
     content: "";
     position: absolute;
-    inset: 5px;
+    inset: 33%;
     border: 1px solid currentColor;
     border-radius: 1px;
     transform: rotate(45deg);
