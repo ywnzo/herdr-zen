@@ -1,0 +1,4 @@
+/dist/
+/mods/*/config.json
+__pycache__/
+gpui-kit.d.ts

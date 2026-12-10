@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { launcherSummary, sidebarModel } from "./mods/herdr-zen/model.js";
+
+const projects = [
+  { id: "lab", name: "Lab", active: true, tabs: [] },
+  { id: "peer/lab", name: "Lab", machine: "peer", tabs: [] },
+];
+const agent = (address, space, status, seq, focused = false) => ({ address, space, status, seq, focused });
+const agents = [
+  agent("old", "lab", "idle", 1),
+  agent("review", "lab", "done", 3),
+  agent("current", "lab", "idle", 4, true),
+  agent("remote", "peer/lab", "working", 5),
+  agent("blocked", "peer/lab", "blocked", 2),
+  agent("busy", "lab", "working", 6),
+];
+
+test("prioritizes decisions, then finished work, without duplicating agents", () => {
+  const view = sidebarModel(projects, agents, false);
+  assert.deepEqual(view.attention.map(item => item.address), ["blocked", "review"]);
+  assert.deepEqual(view.projects[0].visible.map(item => item.address), ["current", "busy"]);
+  assert.deepEqual(view.projects[1].visible, []);
+  assert.equal(view.projects[1].working, 1);
+  assert.equal(view.projects[0].hiddenIdle, 1);
+});
+
+test("discloses idle work only in the active project and keeps navigation deterministic", () => {
+  const view = sidebarModel(projects, agents, true);
+  assert.deepEqual(view.projects[0].visible.map(item => item.address), ["current", "busy", "old"]);
+  assert.equal(view.projects[0].hiddenIdle, 0);
+  assert.deepEqual(view.order, ["blocked", "review", "current", "busy", "old", "remote"]);
+});
+
+test("a shell-only workspace still appears and empty attention has no entries", () => {
+  const view = sidebarModel(projects, [], false);
+  assert.equal(view.projects.length, 2);
+  assert.deepEqual(view.attention, []);
+  assert.deepEqual(view.order, []);
+});
+
+test("the project only reports running work that the row list hides", () => {
+  const view = sidebarModel(projects, agents, false);
+  assert.equal(view.projects[0].hiddenWorking, 0);
+  assert.equal(view.projects[1].hiddenWorking, 1);
+});
+
+test("opening a finished session removes it from attention", () => {
+  const viewed = agents.map(item => item.address === "review" ? { ...item, focused: true } : item);
+  const view = sidebarModel(projects, viewed, false);
+  assert.deepEqual(view.attention.map(item => item.address), ["blocked"]);
+});
+
+test("the switcher launcher shows attention before running work, then idle", () => {
+  const { attention } = sidebarModel(projects, agents, false);
+  assert.deepEqual(launcherSummary(attention, agents), { status: "blocked", blocked: 1, done: 1, working: 2, idle: 2 });
+  assert.equal(launcherSummary(attention.slice(1), agents).status, "done");
+  assert.equal(launcherSummary([], agents).status, "working");
+  assert.equal(launcherSummary([], [{ status: "idle" }]).status, "idle");
+});

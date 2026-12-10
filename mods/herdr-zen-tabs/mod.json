@@ -1,0 +1,7 @@
+{
+  "title": "Herdr Zen Tabs",
+  "place": "none",
+  "palette": [
+    { "title": "Zen: More tabs", "command": "herdr-zen-tabs.more", "words": "overflow settled tab switch" }
+  ]
+}

@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { folderRows, saveFolder, deleteFolder, moveProject, foldersFor, projectPosition, reorderProject, dropProject, projectUndo, undoProjectMove } from "./mods/herdr-zen/folders.js";
+
+const tree = {
+  version: 1,
+  folders: { local: {name:"Local"}, remote: {name:"Remote"} },
+  machines: {},
+  children: {root:["folder:local","machine:server"], "folder:local":["space:a"],
+    "machine:server":["folder:remote"], "folder:remote":["space:server/b"]},
+};
+const projects = [
+  {space:{id:"a",machine:null}}, {space:{id:"server/b",machine:"server"}}, {space:{id:"c",machine:null}},
+];
+
+test("shares nested folders and keeps every live workspace reachable", () => {
+  const keys = folderRows(tree, projects).map(row => [row.key,row.depth]);
+  assert.deepEqual(keys,[["folder:local",0],["space:a",1],["folder:remote",0],["space:server/b",1],["space:c",0]]);
+  const folded = saveFolder(tree,"local",{folded:true});
+  assert.deepEqual(folderRows(folded, projects).map(row=>row.key),["folder:local","folder:remote","space:server/b","space:c"]);
+});
+
+test("reorders projects within a folder and materializes unlisted workspace order", () => {
+  const spaces = [...projects.map(project => project.space), {id:"d",machine:null}];
+  const local = moveProject(tree, spaces[2], "local");
+  assert.deepEqual(projectPosition(local, spaces, spaces[2]), { index: 1, count: 2 });
+  const reordered = reorderProject(local, spaces, spaces[2], -1);
+  assert.deepEqual(reordered.children["folder:local"], ["space:c", "space:a"]);
+  const root = reorderProject(tree, spaces, spaces[3], -1);
+  assert.deepEqual(root.children.root, ["folder:local", "machine:server", "space:d", "space:c"]);
+  assert.deepEqual(root.children["folder:remote"], tree.children["folder:remote"]);
+});
+
+test("creates and edits folders without losing the folder's children", () => {
+  const newTree = saveFolder(tree,"new",{name:"Next",color:"ansi4"});
+  assert.ok(newTree.children.root.includes("folder:new"));
+  assert.deepEqual(tree.children.root,["folder:local","machine:server"]);
+  assert.deepEqual(saveFolder(tree,"local",{name:"Lab",color:"ansi5"}).children["folder:local"],["space:a"]);
+});
+
+test("creates a subfolder under its parent and promotes its contents on deletion", () => {
+  const nested = saveFolder(tree, "nested", { name: "Nested" }, "local");
+  assert.deepEqual(nested.children["folder:local"], ["space:a", "folder:nested"]);
+  assert.deepEqual(nested.children["folder:nested"], []);
+  assert.equal(saveFolder(tree, "orphan", { name: "Orphan" }, "missing"), tree);
+  const assigned = moveProject(nested, projects[2].space, "nested");
+  const promoted = deleteFolder(assigned, "local");
+  assert.deepEqual(promoted.children.root, ["space:a", "folder:nested", "machine:server"]);
+  assert.deepEqual(promoted.children["folder:nested"], ["space:c"]);
+  assert.equal(promoted.folders.local, undefined);
+  assert.equal(promoted.children["folder:local"], undefined);
+  assert.deepEqual(deleteFolder(promoted, "nested").children.root, ["space:a", "space:c", "machine:server"]);
+});
+
+test("moves a workspace once and preserves its machine boundary", () => {
+  const home = projects[0].space;
+  assert.deepEqual(foldersFor(tree,null).map(([id])=>id),["local"]);
+  assert.deepEqual(foldersFor(tree,"server").map(([id])=>id),["remote"]);
+  assert.equal(moveProject(tree,home,"remote"),tree);
+  const moved = moveProject(tree,home,null);
+  assert.deepEqual(moved.children["folder:local"],[]);
+  assert.ok(moved.children.root.includes("space:a"));
+});
+
+test("drops before or after a project, into a folder, and back out again", () => {
+  const spaces = [...projects.map(project => project.space), { id: "d", machine: null }];
+  const before = dropProject(tree, spaces, "d", "space:c", "before");
+  assert.deepEqual(before.children.root, ["folder:local", "machine:server", "space:d", "space:c"]);
+  const after = dropProject(before, spaces, "d", "space:c", "after");
+  assert.deepEqual(after.children.root, ["folder:local", "machine:server", "space:c", "space:d"]);
+  assert.equal(dropProject(after, spaces, "d", "space:c", "after"), after);
+  const into = dropProject(after, spaces, "c", "folder:local", "into");
+  assert.deepEqual(into.children["folder:local"], ["space:a", "space:c"]);
+  const beside = dropProject(into, spaces, "d", "space:a", "before");
+  assert.deepEqual(beside.children["folder:local"], ["space:d", "space:a", "space:c"]);
+  const root = dropProject(beside, spaces, "c", "root", "into");
+  assert.ok(root.children.root.includes("space:c"));
+  assert.equal(dropProject(root, spaces, "d", "folder:remote", "into"), root);
+  assert.equal(dropProject(root, spaces, "d", "space:server/b", "after"), root);
+});
+
+test("undo restores the previous placement and preserves unrelated changes", () => {
+  const spaces = projects.map(project => project.space);
+  const dropped = dropProject(tree, spaces, "c", "folder:local", "into");
+  const undo = projectUndo(tree, dropped);
+  const unrelated = saveFolder(dropped, "new", { name: "New" });
+  const restored = undoProjectMove(unrelated, undo);
+  assert.deepEqual(restored.children["folder:local"], ["space:a"]);
+  assert.equal(restored.folders.new.name, "New");
+  assert.ok(restored.children.root.includes("folder:new"));
+  const conflict = reorderProject(dropped, spaces, spaces[2], -1);
+  assert.equal(undoProjectMove(conflict, undo), conflict);
+});

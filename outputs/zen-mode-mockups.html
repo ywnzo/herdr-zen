@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en" data-layout="focus">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Herdr Zen Mode · Layout mockups</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* Herdr's installed Kiln palette. */
+    --canvas: #0b0b0b;
+    --chrome: #131313;
+    --surface: #1a1a1a;
+    --raised: #242424;
+    --hover: #2b2521;
+    --selected: #3b2d26;
+    --border: #4b4037;
+    --foreground: #f5efe3;
+    --muted: #a89984;
+    --accent: #e6b99d;
+    --working: #ecc79b;
+    --blocked: #ff6b4a;
+    --done: #90b99f;
+    font: 0.8125rem / 1.62 "Noto Sans", sans-serif;
+  }
+
+  body { margin: 0; background: var(--canvas); color: var(--foreground); }
+  h1, h2, p { margin: 0; }
+  h1, h2 { font: inherit; font-weight: 650; }
+  button, textarea { font: inherit; color: inherit; }
+  button {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    min-block-size: 32px;
+    padding: 4px 11px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--hover); }
+  button[aria-pressed="true"], button[aria-current="true"] { background: var(--selected); }
+  :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
+  ::selection { color: var(--foreground); background: #48352b; }
+
+  .bar, .session-heading, .actions, .composer-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .bar {
+    justify-content: space-between;
+    padding: 12px clamp(16px, 3vw, 36px);
+    border-block-end: 1px solid var(--border);
+    background: var(--chrome);
+  }
+  .layouts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .layouts span { margin-inline-end: 8px; color: var(--muted); }
+  .layouts button:not([aria-pressed="true"]) { background: transparent; border-color: transparent; }
+  .layouts button:hover { background: var(--hover); }
+  .workspace {
+    box-sizing: border-box;
+    max-inline-size: 1050px;
+    margin-inline: auto;
+    padding: clamp(24px, 5vw, 56px) clamp(18px, 4vw, 42px);
+  }
+  #sessions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    gap: 32px 48px;
+    align-items: start;
+  }
+  .session {
+    border-block-start: 1px solid var(--border);
+    padding: 15px 3px 4px;
+    min-inline-size: 0;
+  }
+  .session-heading { justify-content: space-between; }
+  .agent { margin-inline-start: 8px; color: var(--muted); font-weight: 400; }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .status::before {
+    content: "";
+    box-sizing: border-box;
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background: var(--done);
+  }
+  .status[data-state="blocked"]::before { background: var(--blocked); }
+  .status[data-state="question"]::before { background: transparent; border: 1px solid var(--blocked); }
+  .status[data-state="working"]::before {
+    inline-size: 9px;
+    block-size: 9px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-block-start-color: var(--working);
+    border-inline-end-color: var(--working);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { rotate: 360deg; } }
+  @media (prefers-reduced-motion: reduce) { .status::before { animation: none !important; } }
+
+  .prompt { margin-block-start: 5px; color: var(--muted); max-inline-size: 65ch; overflow-wrap: anywhere; }
+  .session-content { margin-block-start: 22px; max-inline-size: 70ch; }
+  .session-content p + p { margin-block-start: 8px; }
+  .actions { margin-block-start: 12px; }
+  code { font-size: inherit; background: var(--surface); padding: 2px 6px; border-radius: 3px; }
+  .secondary { background: transparent; }
+  .question fieldset { display: grid; gap: 6px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+  .question legend { padding: 0; margin-block-end: 12px; font-weight: 650; }
+  .choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 11px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .choice:hover { background: var(--hover); }
+  .choice:has(input:checked) { background: var(--selected); }
+  .choice input { margin: 0; accent-color: var(--accent); }
+  .question > button { margin-block-start: 12px; }
+  .composer {
+    margin-block-start: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .composer:has(textarea:focus) { border-color: var(--accent); }
+  textarea {
+    display: block;
+    box-sizing: border-box;
+    inline-size: 100%;
+    padding: 10px 12px 0;
+    background: transparent;
+    border: 0;
+    resize: none;
+    text-align: start;
+    min-block-size: 3em;
+  }
+  textarea:focus-visible { outline: none; }
+  textarea::placeholder { color: var(--muted); }
+  .composer-bar { justify-content: space-between; padding: 7px 8px 8px 12px; }
+  .attachment { color: var(--muted); display: inline-flex; gap: 8px; align-items: center; }
+  .attachment[hidden] { display: none; }
+  .attachment button { min-block-size: 28px; padding: 1px 6px; }
+  .send { margin-inline-start: auto; }
+  .feedback { margin-block-start: 10px; color: var(--muted); }
+  .feedback:empty { margin: 0; }
+  #queue { display: none; }
+  [data-layout="focus"] .workspace { max-inline-size: 850px; }
+  [data-layout="focus"] #sessions { display: block; min-block-size: 270px; }
+  [data-layout="focus"] #sessions .session { border-block: 0; padding: 2px 0 24px; }
+  [data-layout="focus"] .session:not([data-active]) { display: none; }
+  [data-layout="focus"] .session-content { margin-block-start: 28px; max-inline-size: none; }
+  [data-layout="focus"] .prompt { max-inline-size: none; }
+  [data-layout="focus"] #queue {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+    gap: 6px;
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--border);
+  }
+  #queue button { display: grid; justify-items: start; gap: 2px; text-align: start; padding: 8px 10px; }
+</style>
+</head>
+<body>
+  <header class="bar">
+    <h1>Zen Mode</h1>
+    <div class="layouts" role="group" aria-label="Preview layout">
+      <span>Mockup</span>
+      <button type="button" data-layout-button="overview" aria-pressed="false">Overview</button>
+      <button type="button" data-layout-button="focus" aria-pressed="true">Focus</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div id="sessions">
+      <article class="session" id="checkout" aria-labelledby="checkout-title">
+        <header>
+          <div class="session-heading">
+            <h2 id="checkout-title">Guest checkout <span class="agent">Claude</span></h2>
+            <span class="status" data-state="question">Question</span>
+          </div>
+          <p class="prompt" aria-label="Last prompt">Let guests check out without creating an account.</p>
+        </header>
+        <div class="session-content">
+          <form class="question">
+            <fieldset>
+              <legend>Should guests be able to save their shipping address?</legend>
+              <label class="choice">
+                <input type="radio" name="answer" value="This order only" required>
+                <span>This order only</span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="answer" value="Save for later">
+                <span>Save for later</span>
+              </label>
+            </fieldset>
+            <button type="submit">Send answer</button>
+          </form>
+          <p class="feedback" aria-live="polite"></p>
+        </div>
+      </article>
+      <article class="session" id="build" aria-labelledby="build-title">
+        <header>
+          <div class="session-heading">
+            <h2 id="build-title">Build pipeline <span class="agent">Codex</span></h2>
+            <span class="status" data-state="blocked">Approval</span>
+          </div>
+          <p class="prompt" aria-label="Last prompt">Check why the build got slower.</p>
+        </header>
+        <div class="session-content">
+          <p>May I run <code>pnpm test</code> to check for regressions?</p>
+          <div class="actions">
+            <button type="button" data-choice>Approve</button>
+            <button class="secondary" type="button" data-choice>Deny</button>
+          </div>
+          <p class="feedback" aria-live="polite"></p>
+        </div>
+      </article>
+      <article class="session" id="sync" aria-labelledby="sync-title">
+        <header>
+          <div class="session-heading">
+            <h2 id="sync-title">Mail sync <span class="agent">Codex</span></h2>
+            <span class="status" data-state="working">Working</span>
+          </div>
+          <p class="prompt" aria-label="Last prompt">Fix duplicate notifications after reconnect.</p>
+        </header>
+        <div class="session-content">
+          <p>I reproduced the duplicate notification. The reconnect handler subscribes before the old listener is removed.</p>
+          <p>Testing the change against repeated disconnects.</p>
+        </div>
+      </article>
+      <article class="session" id="settings" data-active aria-labelledby="settings-title">
+        <header>
+          <div class="session-heading">
+            <h2 id="settings-title">Keyboard shortcuts <span class="agent">Claude</span></h2>
+            <span class="status" data-state="done">Finished</span>
+          </div>
+          <p class="prompt" aria-label="Last prompt">Add a keyboard shortcut to open settings.</p>
+        </header>
+        <div class="session-content">
+          <p>Settings now opens with Ctrl+, from any screen. I added it to the shortcuts list in Help.</p>
+          <form class="composer">
+            <textarea rows="2" aria-label="Reply to Keyboard shortcuts" placeholder="Reply…"></textarea>
+            <div class="composer-bar">
+              <span class="attachment"><span>screenshot.png</span><button type="button" aria-label="Remove attachment">Remove</button></span>
+              <button class="send" type="submit">Send</button>
+            </div>
+          </form>
+          <p class="feedback" aria-live="polite"></p>
+        </div>
+      </article>
+    </div>
+    <nav id="queue" aria-label="Sessions">
+      <button type="button" data-session="checkout">Guest checkout<span class="status" data-state="question">Question</span></button>
+      <button type="button" data-session="build">Build pipeline<span class="status" data-state="blocked">Approval</span></button>
+      <button type="button" data-session="sync">Mail sync<span class="status" data-state="working">Working</span></button>
+      <button type="button" data-session="settings" aria-current="true">Keyboard shortcuts<span class="status" data-state="done">Finished</span></button>
+    </nav>
+  </main>
+
+  <script>
+    const layoutButtons = document.querySelectorAll("[data-layout-button]");
+    const queueButtons = document.querySelectorAll("[data-session]");
+    const form = document.querySelector(".composer");
+    const reply = form.querySelector("textarea");
+    const attachment = form.querySelector(".attachment");
+    const formStatus = form.parentElement.querySelector(".feedback");
+
+    layoutButtons.forEach(button => button.addEventListener("click", () => {
+      document.documentElement.dataset.layout = button.dataset.layoutButton;
+      layoutButtons.forEach(option => option.setAttribute("aria-pressed", String(option === button)));
+    }));
+
+    queueButtons.forEach(button => button.addEventListener("click", () => {
+      document.querySelector(".session[data-active]").removeAttribute("data-active");
+      document.getElementById(button.dataset.session).setAttribute("data-active", "");
+      queueButtons.forEach(option => option.setAttribute("aria-current", String(option === button)));
+    }));
+
+    document.querySelectorAll("[data-choice]").forEach(button => button.addEventListener("click", () => {
+      button.closest(".session-content").querySelector(".feedback").textContent =
+        "Preview response: " + button.textContent;
+    }));
+
+    document.querySelector(".question").addEventListener("submit", event => {
+      event.preventDefault();
+      const question = event.currentTarget;
+      const answer = new FormData(question).get("answer");
+      question.parentElement.querySelector(".feedback").textContent = "Preview response: " + answer;
+    });
+
+    attachment.querySelector("button").addEventListener("click", () => {
+      attachment.hidden = true;
+      reply.focus();
+    });
+    reply.addEventListener("paste", event => {
+      const file = Array.from(event.clipboardData.files).find(file => file.type.startsWith("image/"));
+      if (!file) return;
+      event.preventDefault();
+      attachment.querySelector("span").textContent = file.name || "Pasted image";
+      attachment.hidden = false;
+    });
+    reply.addEventListener("keydown", event => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!reply.value.trim() && attachment.hidden) return;
+      formStatus.textContent = "Reply sent in preview.";
+      reply.value = "";
+      attachment.hidden = true;
+    });
+  </script>
+</body>
+</html>

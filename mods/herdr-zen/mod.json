@@ -1,0 +1,22 @@
+{
+  "title": "Herdr Zen",
+  "place": "none",
+  "palette": [
+    { "title": "Herdr Zen: Focus layout", "command": "layout.switch", "args": { "name": "herdr-zen-focus" }, "words": "full width sidebar free" },
+    { "title": "Herdr Zen: Sidebar layout", "command": "layout.switch", "args": { "name": "herdr-zen" }, "words": "show project sidebar" },
+    { "title": "Zen: Launcher", "command": "herdr-zen.quick-switcher", "words": "quick switcher go to focus project live agent session" },
+    { "title": "Zen: Previous session", "command": "herdr-zen.previous-session", "words": "go back toggle focus last agent" },
+    { "title": "Zen: Finished sessions", "command": "herdr-zen.finished", "words": "quiet completed inbox review agents" },
+    { "title": "Zen: Presets", "command": "herdr-zen.presets", "words": "save terminal arrangement split layout" },
+    {
+      "title": "Zen: Jump to an agent needing attention",
+      "command": "herdr-zen.next-attention",
+      "words": "blocked finished switch focus"
+    },
+    { "title": "Zen: New folder", "command": "herdr-zen.new-folder", "words": "projects organize" },
+    { "title": "Zen: Edit focused session", "command": "herdr-zen.edit-session", "words": "rename color agent" },
+    { "title": "Zen: Edit current project", "command": "herdr-zen.edit-project", "words": "rename color folder reorder" },
+    { "title": "Zen: Open sidebar menu", "command": "herdr-zen.sidebar-menu", "words": "context actions" },
+    { "title": "Zen: Undo project move", "command": "herdr-zen.undo-move", "words": "drop reorder restore" }
+  ]
+}

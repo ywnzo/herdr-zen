@@ -1,0 +1,393 @@
+{
+  "id": "root",
+  "cloned_from": {
+    "name": "herdr-zen",
+    "version": "0.1.21"
+  },
+  "options": {
+    "zen_quiet": {
+      "kind": "switch",
+      "label": "Zen Quiet",
+      "description": "Collect agent completion popups in Finished sessions.",
+      "default": true
+    },
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes.",
+      "default": "4",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "4": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 4,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 4,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [
+                    11,
+                    11,
+                    11,
+                    11
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        },
+        "8": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 8,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 8,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [
+                    11,
+                    11,
+                    11,
+                    11
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        },
+        "12": {
+          "sheet": {
+            "background": "chrome",
+            "corners": null,
+            "gap": 12,
+            "divider": null
+          },
+          "main": {
+            "background": "chrome",
+            "content": {
+              "pane": {
+                "gap": 12,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                },
+                "corners": {
+                  "radii": [
+                    11,
+                    11,
+                    11,
+                    11
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
+          },
+          "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          }
+        }
+      }
+    }
+  },
+  "type": "row",
+  "children": [
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "zen-tab-bar",
+          "type": "row",
+          "size": {
+            "px": 46
+          },
+          "children": [
+            {
+              "id": "zen-launcher",
+              "type": "block",
+              "content": {
+                "mod": "herdr-zen",
+                "props": {
+                  "launcher": true
+                }
+              },
+              "size": {
+                "px": 38
+              }
+            },
+            {
+              "id": "tabs",
+              "type": "block",
+              "content": {
+                "mod": "herdr-zen-tabs"
+              },
+              "window_drag": true
+            }
+          ]
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "zen-left-margin",
+              "type": "row",
+              "children": [],
+              "size": {
+                "px": 8
+              }
+            },
+            {
+              "id": "sheet",
+              "type": "row",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "sheet-pane"
+                        },
+                        "height": 32,
+                        "program_background": true
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "background"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "focus_lone": false,
+                      "veil": 0.15000000596046448,
+                      "gap": 1,
+                      "lone": true
+                    }
+                  },
+                  "background": "border"
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "files",
+                            "props": {
+                              "bare": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": {
+                            "mod": "changes",
+                            "props": {
+                              "bare": true
+                            }
+                          }
+                        }
+                      ],
+                      "active": "files"
+                    }
+                  ],
+                  "size": {
+                    "px": 368
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true,
+                  "padding": [
+                    1,
+                    0
+                  ]
+                }
+              ],
+              "background": "background",
+              "corners": {
+                "radii": [
+                  11,
+                  11,
+                  11,
+                  11
+                ],
+                "outside": "chrome"
+              },
+              "divider": {
+                "width": 1,
+                "color": "border"
+              }
+            },
+            {
+              "id": "sheet-right-margin",
+              "type": "row",
+              "children": [],
+              "size": {
+                "px": 8
+              }
+            }
+          ],
+          "resizable": false
+        },
+        {
+          "id": "usage-bar",
+          "type": "block",
+          "content": {
+            "mod": "usage-bar"
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
+          "id": "session-bar",
+          "type": "block",
+          "content": {
+            "mod": "session-bar",
+            "props": {
+              "sharedQuotas": true
+            }
+          },
+          "size": {
+            "px": 24
+          }
+        },
+        {
+          "id": "work-bottom",
+          "type": "row",
+          "children": [],
+          "size": {
+            "px": 4
+          }
+        }
+      ],
+      "resizable": false
+    }
+  ],
+  "background": "chrome",
+  "terminal_padding": [
+    6,
+    18
+  ],
+  "floating": [
+    {
+      "id": "new-chat-commands",
+      "content": {
+        "mod": "new-chat",
+        "props": {
+          "role": "commands"
+        }
+      },
+      "edge": "bottom",
+      "align": "start"
+    },
+    {
+      "id": "zen-chat-switch-commands",
+      "content": {
+        "mod": "herdr-zen-chat-switch"
+      },
+      "edge": "bottom",
+      "align": "start"
+    }
+  ],
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    16
+  ],
+  "preview": "mods/sheet-tabs/preview.svg",
+  "terminal_menu": "herdr-zen-chat-menu",
+  "toast": "herdr-zen-quiet",
+  "title": "Herdr Zen Focus",
+  "theme": {
+    "light": "paper",
+    "dark": "kiln"
+  }
+}

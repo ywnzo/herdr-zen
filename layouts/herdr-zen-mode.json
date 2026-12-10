@@ -1,0 +1,71 @@
+{
+  "id": "root",
+  "title": "Herdr Zen Mode",
+  "options": {
+    "zen_quiet_toasts": {
+      "kind": "switch",
+      "label": "Zen Quiet",
+      "description": "Hide notification popups while using Zen Mode.",
+      "default": true
+    }
+  },
+  "type": "column",
+  "background": "chrome",
+  "ui_font": "Noto Sans",
+  "titlebar": "none",
+  "traffic_lights": [12, 16],
+  "toast": "herdr-zen-quiet",
+  "theme": { "light": "paper", "dark": "kiln" },
+  "children": [
+    {
+      "id": "zen-tab-bar",
+      "type": "row",
+      "size": { "px": 30 },
+      "children": [
+        {
+          "id": "zen-launcher",
+          "type": "block",
+          "content": { "mod": "herdr-zen", "props": { "launcher": true, "compactHeader": true } },
+          "size": { "px": 38 }
+        },
+        {
+          "id": "tabs",
+          "type": "block",
+          "content": { "mod": "herdr-zen-tabs", "props": { "zenMode": true } },
+          "window_drag": true
+        }
+      ]
+    },
+    {
+      "id": "work-body",
+      "type": "row",
+      "children": [
+        { "id": "zen-mode", "type": "block", "content": { "mod": "herdr-zen-mode" } },
+        {
+          "id": "panel",
+          "type": "column",
+          "children": [
+            {
+              "id": "panel-body",
+              "type": "stack",
+              "children": [
+                { "id": "files", "type": "block", "content": { "mod": "files", "props": { "bare": true } } },
+                { "id": "changes", "type": "block", "content": { "mod": "changes", "props": { "bare": true } } }
+              ],
+              "active": "files"
+            }
+          ],
+          "size": { "px": 368 },
+          "min": 280,
+          "max": 900,
+          "hidden": true,
+          "padding": [1, 0]
+        }
+      ]
+    }
+  ],
+  "floating": [
+    { "id": "new-chat-commands", "content": { "mod": "new-chat", "props": { "role": "commands" } }, "edge": "bottom", "align": "start" },
+    { "id": "zen-chat-switch-commands", "content": { "mod": "herdr-zen-chat-switch" }, "edge": "bottom", "align": "start" }
+  ]
+}

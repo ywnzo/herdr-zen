@@ -1,0 +1,8 @@
+{
+  "title": "Herdr Zen Review",
+  "place": "none",
+  "overlay": { "kind": "popup", "width": 2, "height": 2 },
+  "palette": [
+    { "title": "Zen: Toggle Review", "command": "mod.open", "args": { "name": "herdr-zen-review" }, "words": "git diff changes restore panel" }
+  ]
+}

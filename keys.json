@@ -1,0 +1,29 @@
+{
+  "layout:herdr-zen": {
+    "ctrl-alt-m": "layout.switch:herdr-zen-mode",
+    "ctrl-alt-j": "herdr-zen.next-attention",
+    "ctrl-alt-p": "herdr-zen.quick-switcher",
+    "ctrl-alt-o": "herdr-zen.previous-session"
+  },
+  "layout:herdr-zen-focus": {
+    "ctrl-alt-m": "layout.switch:herdr-zen-mode",
+    "ctrl-alt-enter": "herdr-zen-chat-switch.toggle",
+    "ctrl-alt-c": "mod.open:herdr-zen-chat",
+    "ctrl-shift-m": "herdr-zen-tabs.more",
+    "ctrl-alt-i": "herdr-zen.finished",
+    "ctrl-alt-r": "mod.open:herdr-zen-review",
+    "ctrl-alt-u": "herdr-zen.presets",
+    "ctrl-space": "herdr-zen.quick-switcher",
+    "ctrl-alt-j": "herdr-zen.next-attention",
+    "ctrl-alt-p": "herdr-zen.quick-switcher",
+    "ctrl-alt-o": "herdr-zen.previous-session",
+    "ctrl-shift-b": "herdr-zen.quick-switcher"
+  },
+  "layout:herdr-zen-mode": {
+    "ctrl-alt-m": "layout.switch:herdr-zen-focus",
+    "ctrl-space": "herdr-zen.quick-switcher",
+    "ctrl-shift-m": "herdr-zen-tabs.more",
+    "ctrl-alt-enter": "herdr-zen-chat-switch.toggle",
+    "ctrl-alt-c": "mod.open:herdr-zen-chat"
+  }
+}

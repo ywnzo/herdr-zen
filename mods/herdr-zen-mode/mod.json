@@ -1,0 +1,12 @@
+{
+  "title": "Zen Mode",
+  "place": "none",
+  "palette": [
+    {
+      "title": "Zen: Mode",
+      "command": "layout.switch",
+      "args": { "name": "herdr-zen-mode" },
+      "words": "grid agents sessions dashboard approvals questions"
+    }
+  ]
+}

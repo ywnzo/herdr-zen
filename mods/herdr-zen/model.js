@@ -1,0 +1,38 @@
+const ATTENTION = { blocked: 0, done: 1 };
+
+export function launcherSummary(attention, sessions) {
+  const blocked = attention.filter(agent => agent.status === "blocked").length;
+  const done = attention.length - blocked;
+  const working = sessions.filter(session => session.status === "working").length;
+  const idle = sessions.filter(session => session.status === "idle" || (session.status === "done" && session.focused)).length;
+  const status = blocked ? "blocked" : done ? "done" : working ? "working" : "idle";
+  return { status, blocked, done, working, idle };
+}
+
+export function sidebarModel(spaces, agents, showIdle) {
+  const attention = agents.filter(agent => Object.hasOwn(ATTENTION, agent.status)
+      && !(agent.status === "done" && agent.focused))
+    .sort((a, b) => ATTENTION[a.status] - ATTENTION[b.status] || b.seq - a.seq);
+  const attentionIds = new Set(attention.map(agent => agent.address));
+  const bySpace = new Map();
+  for (const agent of agents) {
+    const group = bySpace.get(agent.space) ?? [];
+    group.push(agent);
+    bySpace.set(agent.space, group);
+  }
+
+  const projects = spaces.map(space => {
+    const group = bySpace.get(space.id) ?? [];
+    const working = group.filter(agent => agent.status === "working").length;
+    const available = group.filter(agent => !attentionIds.has(agent.address));
+    const passesFilter = agent => agent.focused || agent.status !== "idle" || showIdle;
+    const visible = space.active ? available.filter(passesFilter)
+      .sort((a, b) => Number(b.focused) - Number(a.focused) || Number(a.status === "idle") - Number(b.status === "idle")) : [];
+    const hiddenWorking = working - visible.filter(agent => agent.status === "working").length;
+    return { space, working, visible, hiddenWorking, hiddenIdle: space.active ? available.length - visible.length : 0 };
+  });
+
+  const order = [...new Set([...attention, ...projects.flatMap(project => project.visible), ...agents]
+    .map(agent => agent.address))];
+  return { attention, projects, order };
+}
