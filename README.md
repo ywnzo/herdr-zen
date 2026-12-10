@@ -25,6 +25,7 @@ The build uses your local Chat configuration and includes slots for `session-bar
 | Action | Shortcut |
 | --- | --- |
 | Launcher | Ctrl+Space in Focus and Zen Mode, Ctrl+Alt+P in Sidebar |
+| Switch between Focus and Sidebar | Ctrl+Shift+B |
 | Enter or exit Zen Mode | Ctrl+Alt+M |
 | New chat / switch chat and terminal in Focus and Zen Mode | Ctrl+Alt+C / Ctrl+Alt+Enter |
 | More tabs in Focus and Zen Mode | Ctrl+Shift+M |

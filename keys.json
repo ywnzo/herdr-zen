@@ -3,7 +3,8 @@
     "ctrl-alt-m": "layout.switch:herdr-zen-mode",
     "ctrl-alt-j": "herdr-zen.next-attention",
     "ctrl-alt-p": "herdr-zen.quick-switcher",
-    "ctrl-alt-o": "herdr-zen.previous-session"
+    "ctrl-alt-o": "herdr-zen.previous-session",
+    "ctrl-shift-b": "layout.switch:herdr-zen-focus"
   },
   "layout:herdr-zen-focus": {
     "ctrl-alt-m": "layout.switch:herdr-zen-mode",
@@ -17,7 +18,7 @@
     "ctrl-alt-j": "herdr-zen.next-attention",
     "ctrl-alt-p": "herdr-zen.quick-switcher",
     "ctrl-alt-o": "herdr-zen.previous-session",
-    "ctrl-shift-b": "herdr-zen.quick-switcher"
+    "ctrl-shift-b": "layout.switch:herdr-zen"
   },
   "layout:herdr-zen-mode": {
     "ctrl-alt-m": "layout.switch:herdr-zen-focus",
