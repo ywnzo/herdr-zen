@@ -244,7 +244,8 @@ function panel(session, t) {
       .child(icon("chevron-right", 15).text_color(t.muted)));
   const promptHistory = v_flex().w_full().max_w(CONTENT_WIDTH).px(CONTENT_PADDING).gap(4)
     .when(Boolean(last), el => el.child(div().id(`${id}-last-prompt`).w_full()
-      .text_center().line_height(`${t.leading}px`).text_color(t.muted).child(last)))
+      .when(!last.includes("\n"), text => text.text_center())
+      .line_height(`${t.leading}px`).text_color(t.muted).child(last)))
     .when(olderSteers > 0, el => el.child(h_flex().justify_center().child(ghost(`${id}-steer-history-toggle`, steerLabel, t, (_event, cx) => {
       session.expandedSteers = steersExpanded ? null : steers;
       cx.notify();

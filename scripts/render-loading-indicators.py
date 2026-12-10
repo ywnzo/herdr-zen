@@ -20,7 +20,7 @@ PALETTES = {
     "graphite": ("#e5c07b", "#76a8ff"),
 }
 FPS = 60
-PLAYBACK_STRETCH = 1.2
+PLAYBACK_STRETCH = 1.5
 SIZE = 72
 SAMPLE_SIZE = SIZE * 3
 

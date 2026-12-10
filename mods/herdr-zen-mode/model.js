@@ -119,11 +119,27 @@ export function displayPrompt(text, softWrapped = false) {
   let start = text.search(attachments);
   if (start === -1 && softWrapped) start = text.search(FOLDED_PROMPT_ATTACHMENT);
   const prompt = start === -1 ? text : text.slice(0, start).trimEnd() || "Image attachment";
-  if (!softWrapped || /^[ \t]*(?:\x60{3}|~{3})/m.test(prompt)) return prompt;
-  return prompt.split(/(\n[ \t]*\n)/).map(paragraph =>
-    /^[ \t]*(?:[-*+]\s|\d+[.)]\s|[>#])/m.test(paragraph)
-      ? paragraph : paragraph.replace(/(?<=\S)[ \t]*\n[ \t]*(?=\S)/g, " "),
-  ).join("");
+  if (!softWrapped) return prompt;
+  const startsListItem = /^\s*(?:[-*+]\s|\d+[.)]\s)/;
+  const standalone = /^\s*(?:[#>|]|`{3,}|~{3,}|(?:-{3,}|_{3,}|\*{3,})\s*$)/;
+  const lines = [];
+  let fence = "";
+  for (const line of prompt.split("\n")) {
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence || marker) {
+      lines.push(line);
+      if (!fence) fence = marker[1];
+      else if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
+      continue;
+    }
+    const previous = lines.at(-1);
+    if (!previous?.trim() || !line.trim() || standalone.test(previous) || standalone.test(line) || startsListItem.test(line)) {
+      lines.push(line);
+    } else {
+      lines[lines.length - 1] = `${previous.trimEnd()} ${line.trimStart()}`;
+    }
+  }
+  return lines.join("\n");
 }
 
 export function draftImages(tokens, attachments) {

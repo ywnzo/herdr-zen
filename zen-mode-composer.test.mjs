@@ -45,6 +45,21 @@ test("Zen rejoins soft-wrapped Codex prompts while retaining paragraphs and list
   assert.equal(turn.reply, "I verified the layout.");
 });
 
+test("Zen lets list continuations reflow without joining distinct items or changing code", () => {
+  const prompt = [
+    "Here is the proposal:", "", "1. Fetch the sender logo and cache", "   the result for six hours.",
+    "2. Use a fallback if the first lookup fails.", "   Keep the existing avatar if both fail.", "",
+    "# Example", "```text", "the first line", "the second line", "```", "",
+    "Then check the result", "   at small widths.",
+  ].join("\n");
+  assert.equal(mode.displayPrompt(prompt, true), [
+    "Here is the proposal:", "", "1. Fetch the sender logo and cache the result for six hours.",
+    "2. Use a fallback if the first lookup fails. Keep the existing avatar if both fail.", "",
+    "# Example", "```text", "the first line", "the second line", "```", "", "Then check the result at small widths.",
+  ].join("\n"));
+  assert.equal(mode.displayPrompt(prompt), prompt);
+});
+
 test("inline image tokens determine attachment order and removing a token removes it from the send", () => {
   const first = { path: "first.png" }, second = { path: "second.png" }, deleted = { path: "deleted.png" };
   const attachments = new Map([["image-1", first], ["image-2", second], ["image-3", deleted]]);
