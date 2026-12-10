@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { folderLabel, gitCounts, modelFromRows, quotaDetails } from "./mods/herdr-zen-status/model.js";
+import { branchFor, folderLabel, gitCounts, modelFromRows, quotaDetails } from "./mods/herdr-zen-status/model.js";
 
 const layout = name => JSON.parse(readFileSync(new URL(`layouts/${name}.json`, import.meta.url)));
 const blocks = node => [node, ...(node.children ?? []).flatMap(blocks)];
@@ -24,10 +24,18 @@ test("folder labels handle home, roots, Windows paths, and an empty workspace", 
   assert.equal(folderLabel(null, "/home/alex"), null);
 });
 
-test("model labels come from recognized Codex and Pi footer rows only", () => {
-  assert.equal(modelFromRows("codex", ["ordinary text", "  gpt-5.3-codex high · 96% left  "]), "gpt-5.3-codex");
-  assert.equal(modelFromRows("pi", ["provider/pi-model · ↑4k ↓2k"]), "provider/pi-model");
-  assert.equal(modelFromRows("pi", ["provider/pi-model · ↑4k", "next-model medium · ctx 40%"]), "next-model");
+test("the branch follows the focused pane, falling back only to a matching workspace", () => {
+  const space = { folder: "/project", branch: "main", machine: null };
+  assert.equal(branchFor("fix", space, "/project", null), "fix");
+  assert.equal(branchFor(null, space, "/project", null), "main");
+  assert.equal(branchFor(null, space, "/other", null), null);
+  assert.equal(branchFor(null, space, "/project", "remote"), null);
+});
+
+test("model and effort come from recognized Codex and Pi footer rows only", () => {
+  assert.deepEqual(modelFromRows("codex", ["ordinary text", "  gpt-5.3-codex high · 96% left  "]), { name: "gpt-5.3-codex", effort: "high" });
+  assert.deepEqual(modelFromRows("pi", ["provider/pi-model · ↑4k ↓2k"]), { name: "provider/pi-model", effort: null });
+  assert.deepEqual(modelFromRows("pi", ["provider/pi-model · ↑4k", "next-model Medium · ctx 40%"]), { name: "next-model", effort: "medium" });
   assert.equal(modelFromRows("pi", ["gpt-example · ordinary text"]), null);
   assert.equal(modelFromRows("sh", ["gpt-example medium · ctx 40%"]), null);
 });

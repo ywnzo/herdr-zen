@@ -8,16 +8,20 @@ export function folderLabel(path, localHome) {
   return trimmed.split(/[\\/]/).at(-1) || path[0];
 }
 
+export function branchFor(paneBranch, space, cwd, machine) {
+  return paneBranch ?? (cwd && cwd === space?.folder && machine === (space.machine ?? null) ? space.branch ?? null : null);
+}
+
 export function modelFromRows(agent, lines) {
   const pattern = agent === "codex"
-    ? /^((?:gpt[-.][a-z0-9._-]{1,88}|o[134][a-z0-9._-]{0,88}))\s+(?:none|off|minimal|low|medium|high|xhigh|max|ultra)(?:\s*·|$)/i
+    ? /^((?:gpt[-.][a-z0-9._-]{1,88}|o[134][a-z0-9._-]{0,88}))\s+(none|off|minimal|low|medium|high|xhigh|max|ultra)(?:\s*·|$)/i
     : agent === "pi"
-      ? /^([a-z0-9][a-z0-9._:/-]{1,95})(?:\s+(?:none|off|minimal|low|medium|high|xhigh|max|ultra))?\s*·\s*(?:[↑↓]|~?\$|ctx\b)/i
+      ? /^([a-z0-9][a-z0-9._:/-]{1,95})(?:\s+(none|off|minimal|low|medium|high|xhigh|max|ultra))?\s*·\s*(?:[↑↓]|~?\$|ctx\b)/i
       : null;
   if (!pattern) return null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const match = pattern.exec(lines[i].trim());
-    if (match) return match[1];
+    if (match) return { name: match[1], effort: match[2]?.toLowerCase() ?? null };
   }
   return null;
 }

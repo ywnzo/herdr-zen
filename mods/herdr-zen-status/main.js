@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, exec, focused, home, nextCommand, openOverlay, panes, props, shared, spaces, terminalRows, theme, window } from "herdr";
-import { folderLabel, gitCounts, modelFromRows, quotaDetails } from "./model.js";
+import { checking, closeOverlay, exec, focused, home, nextCommand, notify, openOverlay, panes, props, shared, spaces, terminalRows, theme, window } from "herdr";
+import { branchFor, folderLabel, gitCounts, modelFromRows, quotaDetails } from "./model.js";
 
 const MOD = "herdr-zen-status";
 const ROW_COUNT = 14;
@@ -19,7 +19,7 @@ function context() {
   const address = focus?.terminal;
   const machine = focus && !focus.pane && address ? (address.includes("/") ? address.split("/")[0] : null) : space?.machine ?? null;
   const cwd = pane?.cwd ?? focus?.cwd ?? space?.folder ?? null;
-  const branch = pane?.branch ?? (!address ? space?.branch : null) ?? null;
+  const branch = branchFor(pane?.branch, space, cwd, machine);
   const agent = program === "pi" || program === "codex" ? program : null;
   return { terminal, agent, cwd, machine, branch, folder: folderLabel(cwd, machine ? null : home()) };
 }
@@ -29,8 +29,7 @@ function sampleModel({ terminal, agent }) {
   const total = terminalRows(terminal, 0, 1)?.total ?? 0;
   if (!total) return null;
   const rows = terminalRows(terminal, Math.max(0, total - ROW_COUNT), ROW_COUNT)?.rows ?? [];
-  return modelFromRows(agent, rows.filter(row => !row.wrapped)
-    .map(row => row.cells.map(cell => cell.text || " ").join("")));
+  return modelFromRows(agent, rows.map(row => row.cells.map(cell => cell.text || " ").join("")));
 }
 
 function label(icon, value, color, t) {
@@ -87,7 +86,8 @@ export default class ZenStatus extends View {
       this.modelKey = key;
       this.model = null;
     }
-    if (key) this.model = sampleModel(source) ?? this.model;
+    const next = key ? sampleModel(source) : null;
+    if (next && (next.name !== this.model?.name || next.effort !== this.model?.effort)) this.model = next;
   }
 
   readGit({ cwd, machine }, cx) {
@@ -142,12 +142,26 @@ export default class ZenStatus extends View {
     const view = context();
     const key = view.agent && view.terminal ? JSON.stringify([view.terminal, view.agent]) : null;
     if (key !== this.modelKey) this.updateModel(view);
-    return h_flex().id(MOD).size_full().min_w(0).items_center().px(10).gap(10)
+    const model = this.model;
+    return h_flex().id(MOD).size_full().min_w(0).items_center().px(10).gap(6)
       .bg(t.popover).text_size(12).text_color(t.muted)
-      .child(h_flex().flex_1().min_w(0).items_center().gap(10).overflow_hidden()
+      .child(h_flex().flex_1().min_w(0).items_center().gap(6).overflow_hidden()
         .when(Boolean(view.folder), el => el.child(label("folder", view.folder, t.foreground, t).tooltip(view.cwd)))
-        .when(Boolean(view.branch), el => el.child(label("git-branch", view.branch, t.muted, t).tooltip(`Branch: ${view.branch}`))))
-      .when(Boolean(this.model), el => el.child(text(this.model).flex_initial().max_w(152).tooltip(`Model: ${this.model}`)))
+        .when(Boolean(view.branch), el => el.child(Button.new("zen-status-branch").h_flex().h(20).px(7).gap(5)
+          .min_w(0).flex_initial().tab_stop(true).items_center().text_size(11.5).text_color(t.foreground)
+          .accessibility_label(`Copy branch: ${view.branch}`).tooltip(`${view.branch} · Click to copy`)
+          .hover(chip => chip.bg(t.hover)).focus(chip => chip.bg(t.selected))
+          .on_click((_event, cx) => {
+            cx.write_to_clipboard(view.branch);
+            notify({ title: "Copied branch", timeout: 1500 });
+          })
+          .child(glyph("git-branch", 11, t.accent)).child(text(view.branch).max_w(200)))))
+      .when(Boolean(model), el => el.child(h_flex().id("zen-status-model").h(20).px(7).gap(5).min_w(0).flex_initial()
+        .items_center().text_size(11.5).text_color(t.foreground)
+        .tooltip(model.effort ? `${model.name} · ${model.effort} effort` : model.name)
+        .child(svg(`mods/${MOD}/model.svg`).size(11).flex_none().text_color(t.ansi3 ?? t.accent))
+        .child(text(model.name).max_w(164))
+        .when(Boolean(model.effort), chip => chip.child(text(model.effort).text_color(t.muted)))))
       .child(Button.new("zen-status-open").h_flex().h(21).px(6).flex_none().items_center().rounded(4).tab_stop(true)
         .accessibility_label("Status details").tooltip("Working tree and quotas")
         .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
