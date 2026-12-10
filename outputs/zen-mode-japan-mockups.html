@@ -62,6 +62,18 @@
   }
   .layouts a:hover, .layouts a[aria-current] { color: var(--text); }
   .layouts a[aria-current] { border-color: var(--accent); }
+  .motion-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+  .motion-controls button {
+    min-block-size: 2.25rem;
+    padding: .25rem .55rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: .8125rem;
+  }
+  .motion-controls button:hover { background: var(--hover); color: var(--text); }
+  .motion-controls button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+  #motion-toggle { margin-inline-start: .2rem; border-inline-start: 1px solid var(--border); }
 
   .workspace {
     --edge: clamp(1.25rem, 6vw, 6rem);
@@ -129,6 +141,81 @@
   [data-state="finished"] > .mark { animation: pulse 2.2s ease-in-out infinite alternate; }
   @keyframes rotate { to { transform: rotate(1turn); } }
   @keyframes pulse { from { opacity: .48; } to { opacity: 1; } }
+
+  /* The marks share a footprint, so motion never moves a label or changes the header width. */
+  [data-layout="garden"] [data-state] > .mark {
+    position: relative;
+    inline-size: .875rem;
+    block-size: .875rem;
+    border: 0;
+    background: none;
+    animation: none;
+    color: var(--done);
+  }
+  [data-layout="garden"] [data-state="working"] > .mark { color: var(--working); }
+  [data-layout="garden"] [data-state="question"] > .mark { color: var(--blocked); }
+  [data-layout="garden"] .mark::before, [data-layout="garden"] .mark::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+  }
+  [data-layout="garden"] .mark::before { background: currentColor; }
+  [data-layout="garden"] [data-state="question"] > .mark::before {
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 1px;
+    transform: rotate(45deg) scale(.8);
+  }
+  [data-motion="ripple"] [data-state="working"] > .mark::before {
+    inset: 1px;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-inline-end-color: transparent;
+    border-block-end-color: transparent;
+  }
+  [data-motion="ripple"] [data-state="working"] > .mark::after { inset: 5px; background: currentColor; }
+  [data-motion="ripple"] [data-state="finished"] > .mark::before { inset: 4px; }
+  [data-motion="ripple"] [data-state="finished"] > .mark::after { inset: 2px; border: 1px solid currentColor; opacity: .35; }
+  [data-motion="breath"] [data-state="working"] > .mark::before {
+    inset: 6px 2px;
+    border-radius: 2px;
+  }
+  [data-motion="orbit"] [data-state="working"] > .mark::before {
+    inset: 1px;
+    border: 1px solid currentColor;
+    background: transparent;
+    opacity: .5;
+  }
+  [data-motion="orbit"] [data-state="working"] > .mark::after {
+    inset: 0;
+    background: radial-gradient(circle at center 2px, currentColor 1.5px, transparent 2px);
+  }
+  [data-motion="orbit"] [data-state="finished"] > .mark::before {
+    inset: 4px;
+    opacity: .88;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-motion="ripple"] [data-state="working"] > .mark::before { animation: rotate 1.7s linear infinite; }
+    [data-motion="ripple"] [data-state="finished"] > .mark::after { animation: ripple 2.8s ease-out infinite; }
+    [data-motion="breath"] [data-state="working"] > .mark::before { animation: stretch 1.75s ease-in-out infinite alternate; }
+    [data-motion="breath"] [data-state="finished"] > .mark::before { animation: breathe 2.4s ease-in-out infinite alternate; }
+    [data-motion="orbit"] [data-state="working"] > .mark::after { animation: rotate 1.55s linear infinite; }
+    [data-motion="orbit"] [data-state="finished"] > .mark::before { animation: settle 2.7s ease-in-out infinite; }
+  }
+  @keyframes ripple {
+    0% { transform: scale(.56); opacity: .75; }
+    65%, 100% { transform: scale(1.4); opacity: 0; }
+  }
+  @keyframes stretch { from { transform: scaleX(.48); opacity: .65; } to { transform: scaleX(1.17); opacity: 1; } }
+  @keyframes breathe { from { transform: scale(.63); opacity: .55; } to { transform: scale(1.05); opacity: 1; } }
+  @keyframes settle {
+    0%, 40%, 100% { transform: scale(.82); opacity: .75; }
+    15% { transform: scale(1.18); opacity: 1; }
+    29% { transform: scale(1); opacity: .9; }
+  }
+  [data-motion-paused] .mark, [data-motion-paused] .mark::before, [data-motion-paused] .mark::after { animation: none !important; }
   @media (prefers-reduced-motion: reduce) { .mark { animation: none !important; } }
 
   .prompt { margin: 0; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -261,13 +348,19 @@
 <body>
   <div class="study">
     <h1>Herdr Zen</h1>
+    <div class="motion-controls" id="motion-controls" role="group" aria-label="Dry Garden indicators">
+      <button type="button" data-indicator="ripple" aria-pressed="true">Ripple</button>
+      <button type="button" data-indicator="breath" aria-pressed="false">Breath</button>
+      <button type="button" data-indicator="orbit" aria-pressed="false">Orbit</button>
+      <button type="button" id="motion-toggle">Pause motion</button>
+    </div>
     <nav class="layouts" aria-label="Mockup layouts">
       <a href="#engawa">Engawa</a>
       <a href="#garden">Dry Garden</a>
       <a href="#shoji">Shōji</a>
     </nav>
   </div>
-  <main class="workspace" id="workspace" data-layout="engawa">
+  <main class="workspace" id="workspace" data-layout="garden" data-motion="ripple">
     <section class="pane" aria-labelledby="session-title">
       <header>
         <div class="identity">
@@ -322,6 +415,10 @@
 <script>
   const workspace = document.querySelector('#workspace');
   const layoutLinks = [...document.querySelectorAll('.layouts a')];
+  const motionControls = document.querySelector('#motion-controls');
+  const indicatorButtons = [...motionControls.querySelectorAll('[data-indicator]')];
+  const motionToggle = document.querySelector('#motion-toggle');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sessionButtons = [...document.querySelectorAll('[data-session]')];
   const title = document.querySelector('#session-title');
   const status = document.querySelector('#status');
@@ -341,8 +438,9 @@
 
   function selectLayout() {
     const requested = location.hash.slice(1);
-    const selected = layoutLinks.find(link => link.hash === '#' + requested) || layoutLinks[0];
+    const selected = layoutLinks.find(link => link.hash === '#' + requested) || layoutLinks.find(link => link.hash === '#garden');
     workspace.dataset.layout = selected.hash.slice(1);
+    motionControls.hidden = selected.hash !== '#garden';
     for (const link of layoutLinks) {
       if (link === selected) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
@@ -410,6 +508,17 @@
     }
   });
   sessionButtons.forEach(button => button.addEventListener('click', () => selectSession(button)));
+  indicatorButtons.forEach(button => button.addEventListener('click', () => {
+    workspace.dataset.motion = button.dataset.indicator;
+    for (const option of indicatorButtons) option.setAttribute('aria-pressed', String(option === button));
+  }));
+  motionToggle.addEventListener('click', () => {
+    const paused = workspace.toggleAttribute('data-motion-paused');
+    motionToggle.textContent = paused ? 'Play motion' : 'Pause motion';
+  });
+  const applyMotionPreference = () => { motionToggle.hidden = reducedMotion.matches; };
+  reducedMotion.addEventListener('change', applyMotionPreference);
+  applyMotionPreference();
   addEventListener('hashchange', selectLayout);
   selectLayout();
   selectSession(sessionButtons[0]);
