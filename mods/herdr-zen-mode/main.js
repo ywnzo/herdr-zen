@@ -51,7 +51,7 @@ function statusLabel(session) {
 }
 
 function indicator(state, t, size = TILE_INDICATOR_SIZE) {
-  return statusIndicator(state, t, size, t[STATES[state][1]]);
+  return statusIndicator(state, t, size, { tone: t[STATES[state][1]], compact: false });
 }
 
 function statusLine(session, t) {

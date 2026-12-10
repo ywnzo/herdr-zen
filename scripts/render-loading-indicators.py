@@ -42,7 +42,7 @@ def ease(progress, x1, y1, x2, y2):
     return cubic(0, y1, y2, 1, (lo + hi) / 2)
 
 
-def working_frame(seconds, color):
+def working_frame(seconds, color, compact=False):
     step = seconds / 1.25
     segment = int(step)
     t = ease(step - segment, .42, 0, .58, 1)
@@ -55,38 +55,47 @@ def working_frame(seconds, color):
             u = sample / 32
             points.append((scale * cubic(x0, x1, x2, x3, u), scale * cubic(y0, y1, y2, y3, u)))
     frame = Image.new("RGBA", (SAMPLE_SIZE, SAMPLE_SIZE))
-    ImageDraw.Draw(frame).line(points, fill=(*color, 255), width=round(1.5 * scale), joint="curve")
+    stroke = 2.9 if compact else 1.5
+    ImageDraw.Draw(frame).line(points, fill=(*color, 255), width=round(stroke * scale), joint="curve")
     return frame
 
 
-def ready_frame(seconds, color):
+def ready_frame(seconds, color, compact=False):
     scale = SAMPLE_SIZE / 44
+    stroke = 4.2 if compact else 2
     middle = SAMPLE_SIZE / 2
     frame = Image.new("RGBA", (SAMPLE_SIZE, SAMPLE_SIZE))
     for offset in (0, .9):
         progress = ((seconds + offset) % 1.8) / 1.8
         radius = (1 + 19 * ease(progress, .165, .84, .44, 1)) * scale
         opacity = 1 - ease(progress, .3, .61, .355, 1)
+        if compact:
+            # Keep the trailing ring visible when the native image is only 16 px.
+            opacity **= .55
         # Pillow's stroke sits inside its bounding box. Offset by half the stroke.
-        edge = radius + scale
+        edge = radius + stroke * scale / 2
         ring = Image.new("RGBA", frame.size)
         ImageDraw.Draw(ring).ellipse((middle - edge, middle - edge, middle + edge, middle + edge),
-                                    outline=(*color, round(opacity * 255)), width=round(2 * scale))
+                                    outline=(*color, round(opacity * 255)), width=round(stroke * scale))
         frame.alpha_composite(ring)
     return frame
 
 
-def render(destination, frame, color, seconds):
+def render(destination, frame, color, seconds, compact=False):
     rgb = ImageColor.getrgb(color)
     duration_ms = round(seconds * PLAYBACK_STRETCH * 1000)
     count = round(duration_ms * FPS / 1000)
-    frames = [frame(i * seconds / count, rgb).resize((SIZE, SIZE), Image.Resampling.LANCZOS) for i in range(count)]
+    size = 48 if compact else SIZE
+    frames = [frame(i * seconds / count, rgb, compact).resize((size, size), Image.Resampling.LANCZOS) for i in range(count)]
     durations = [round((i + 1) * duration_ms / count) - round(i * duration_ms / count) for i in range(count)]
     frames[0].save(destination, save_all=True, append_images=frames[1:], duration=durations, loop=0, lossless=True)
 
 
 if __name__ == "__main__":
     output = Path(__file__).resolve().parents[1] / "mods/herdr-zen-mode/icons"
-    for palette, (working, ready) in PALETTES.items():
-        render(output / f"working-{palette}.webp", working_frame, working, 5)
-        render(output / f"ready-{palette}.webp", ready_frame, ready, 1.8)
+    for compact in (False, True):
+        directory = output / "compact" if compact else output
+        directory.mkdir(exist_ok=True)
+        for palette, (working, ready) in PALETTES.items():
+            render(directory / f"working-{palette}.webp", working_frame, working, 5, compact)
+            render(directory / f"ready-{palette}.webp", ready_frame, ready, 1.8, compact)

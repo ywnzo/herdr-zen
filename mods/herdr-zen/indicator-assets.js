@@ -1,4 +1,4 @@
-export function indicatorAsset(status, t) {
+export function indicatorAsset(status, t, compact = false) {
   const motion = status === "working" ? "working" : status === "done" || status === "ready" ? "ready" : null;
   if (!motion) return null;
   // theme() exposes colors rather than the theme name. Read the chrome for
@@ -8,5 +8,5 @@ export function indicatorAsset(status, t) {
   const tone = motion === "working" ? t.working : t.done;
   const palette = (t.dark === undefined ? light : !t.dark) ? "paper"
     : /^#(?:e5c07b|76a8ff)$/i.test(tone) ? "graphite" : "kiln";
-  return `mods/herdr-zen-mode/icons/${motion}-${palette}.webp`;
+  return `mods/herdr-zen-mode/icons/${compact ? "compact/" : ""}${motion}-${palette}.webp`;
 }

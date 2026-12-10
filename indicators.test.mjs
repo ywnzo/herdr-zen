@@ -13,6 +13,9 @@ test("working and unread finishes use the bundled Zen motion in each palette", (
       const asset = indicatorAsset(status, theme);
       assert.equal(asset, `mods/herdr-zen-mode/icons/${motion}-${palette}.webp`);
       assert.ok(existsSync(new URL(asset, import.meta.url)), asset);
+      const compact = indicatorAsset(status, theme, true);
+      assert.equal(compact, `mods/herdr-zen-mode/icons/compact/${motion}-${palette}.webp`);
+      assert.ok(existsSync(new URL(compact, import.meta.url)), compact);
     }
   }
 });
