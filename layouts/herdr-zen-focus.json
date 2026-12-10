@@ -253,6 +253,7 @@
         {
           "id": "session-bar",
           "type": "block",
+          "background": "popover",
           "content": {
             "mod": "session-bar",
             "props": {
