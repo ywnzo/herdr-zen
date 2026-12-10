@@ -20,6 +20,7 @@ PALETTES = {
     "graphite": ("#e5c07b", "#76a8ff"),
 }
 FPS = 60
+PLAYBACK_STRETCH = 1.2
 SIZE = 72
 SAMPLE_SIZE = SIZE * 3
 
@@ -77,9 +78,10 @@ def ready_frame(seconds, color):
 
 def render(destination, frame, color, seconds):
     rgb = ImageColor.getrgb(color)
-    count = round(seconds * FPS)
-    frames = [frame(i / FPS, rgb).resize((SIZE, SIZE), Image.Resampling.LANCZOS) for i in range(count)]
-    durations = [round((i + 1) * 1000 / FPS) - round(i * 1000 / FPS) for i in range(count)]
+    duration_ms = round(seconds * PLAYBACK_STRETCH * 1000)
+    count = round(duration_ms * FPS / 1000)
+    frames = [frame(i * seconds / count, rgb).resize((SIZE, SIZE), Image.Resampling.LANCZOS) for i in range(count)]
+    durations = [round((i + 1) * duration_ms / count) - round(i * duration_ms / count) for i in range(count)]
     frames[0].save(destination, save_all=True, append_images=frames[1:], duration=durations, loop=0, lossless=True)
 
 
