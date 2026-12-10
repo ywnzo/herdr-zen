@@ -72,7 +72,6 @@
     font-size: .8125rem;
   }
   .motion-controls button:hover { background: var(--hover); color: var(--text); }
-  .motion-controls button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
   #motion-toggle { margin-inline-start: .2rem; border-inline-start: 1px solid var(--border); }
 
   .workspace {
@@ -142,11 +141,12 @@
   @keyframes rotate { to { transform: rotate(1turn); } }
   @keyframes pulse { from { opacity: .48; } to { opacity: 1; } }
 
-  /* The marks share a footprint, so motion never moves a label or changes the header width. */
+  /* Dry Garden uses the Loading UI motion references in a fixed, theme-tinted slot. */
+  .mark > svg { display: none; }
   [data-layout="garden"] [data-state] > .mark {
     position: relative;
-    inline-size: .875rem;
-    block-size: .875rem;
+    inline-size: 1rem;
+    block-size: 1rem;
     border: 0;
     background: none;
     animation: none;
@@ -154,68 +154,46 @@
   }
   [data-layout="garden"] [data-state="working"] > .mark { color: var(--working); }
   [data-layout="garden"] [data-state="question"] > .mark { color: var(--blocked); }
-  [data-layout="garden"] .mark::before, [data-layout="garden"] .mark::after {
+  [data-layout="garden"] [data-state="question"] > .mark::before {
     content: "";
     position: absolute;
-    inset: 3px;
-    border-radius: 50%;
-  }
-  [data-layout="garden"] .mark::before { background: currentColor; }
-  [data-layout="garden"] [data-state="question"] > .mark::before {
-    background: transparent;
+    inset: 5px;
     border: 1px solid currentColor;
     border-radius: 1px;
-    transform: rotate(45deg) scale(.8);
+    transform: rotate(45deg);
   }
-  [data-motion="ripple"] [data-state="working"] > .mark::before {
-    inset: 1px;
-    background: transparent;
-    border: 1px solid currentColor;
-    border-inline-end-color: transparent;
-    border-block-end-color: transparent;
+  [data-layout="garden"] [data-state="working"] .infinity,
+  [data-layout="garden"] [data-state="finished"] .ripple { display: block; }
+  .mark > svg {
+    inline-size: 100%;
+    block-size: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  [data-motion="ripple"] [data-state="working"] > .mark::after { inset: 5px; background: currentColor; }
-  [data-motion="ripple"] [data-state="finished"] > .mark::before { inset: 4px; }
-  [data-motion="ripple"] [data-state="finished"] > .mark::after { inset: 2px; border: 1px solid currentColor; opacity: .35; }
-  [data-motion="breath"] [data-state="working"] > .mark::before {
-    inset: 6px 2px;
-    border-radius: 2px;
-  }
-  [data-motion="orbit"] [data-state="working"] > .mark::before {
-    inset: 1px;
-    border: 1px solid currentColor;
-    background: transparent;
-    opacity: .5;
-  }
-  [data-motion="orbit"] [data-state="working"] > .mark::after {
-    inset: 0;
-    background: radial-gradient(circle at center 2px, currentColor 1.5px, transparent 2px);
-  }
-  [data-motion="orbit"] [data-state="finished"] > .mark::before {
-    inset: 4px;
-    opacity: .88;
-  }
+  .ripple circle { opacity: .62; transform-origin: center; }
 
   @media (prefers-reduced-motion: no-preference) {
-    [data-motion="ripple"] [data-state="working"] > .mark::before { animation: rotate 1.7s linear infinite; }
-    [data-motion="ripple"] [data-state="finished"] > .mark::after { animation: ripple 2.8s ease-out infinite; }
-    [data-motion="breath"] [data-state="working"] > .mark::before { animation: stretch 1.75s ease-in-out infinite alternate; }
-    [data-motion="breath"] [data-state="finished"] > .mark::before { animation: breathe 2.4s ease-in-out infinite alternate; }
-    [data-motion="orbit"] [data-state="working"] > .mark::after { animation: rotate 1.55s linear infinite; }
-    [data-motion="orbit"] [data-state="finished"] > .mark::before { animation: settle 2.7s ease-in-out infinite; }
+    [data-layout="garden"]:not([data-motion-paused]) .infinity path {
+      animation: morph-infinity 5s ease-in-out infinite;
+    }
+    [data-layout="garden"]:not([data-motion-paused]) .ripple circle {
+      animation: expand-ring 2.4s ease-out infinite;
+    }
+    [data-layout="garden"]:not([data-motion-paused]) .ripple circle + circle {
+      animation-delay: -1.2s;
+    }
   }
-  @keyframes ripple {
-    0% { transform: scale(.56); opacity: .75; }
-    65%, 100% { transform: scale(1.4); opacity: 0; }
+  @keyframes morph-infinity {
+    0%, 100% { d: path("M12 7 C14.8 7 17 9.2 17 12 C17 14.8 14.8 17 12 17 C9.2 17 7 14.8 7 12 C7 9.2 9.2 7 12 7Z"); }
+    25%, 75% { d: path("M12 12 C14.4 8.3 20.8 7.7 20.8 12 C20.8 16.3 14.4 15.7 12 12 C9.6 8.3 3.2 7.7 3.2 12 C3.2 16.3 9.6 15.7 12 12Z"); }
+    50% { d: path("M12 17 C14.8 17 17 14.8 17 12 C17 9.2 14.8 7 12 7 C9.2 7 7 9.2 7 12 C7 14.8 9.2 17 12 17Z"); }
   }
-  @keyframes stretch { from { transform: scaleX(.48); opacity: .65; } to { transform: scaleX(1.17); opacity: 1; } }
-  @keyframes breathe { from { transform: scale(.63); opacity: .55; } to { transform: scale(1.05); opacity: 1; } }
-  @keyframes settle {
-    0%, 40%, 100% { transform: scale(.82); opacity: .75; }
-    15% { transform: scale(1.18); opacity: 1; }
-    29% { transform: scale(1); opacity: .9; }
+  @keyframes expand-ring {
+    from { transform: scale(.34); opacity: .9; }
+    to { transform: scale(1.47); opacity: 0; }
   }
-  [data-motion-paused] .mark, [data-motion-paused] .mark::before, [data-motion-paused] .mark::after { animation: none !important; }
   @media (prefers-reduced-motion: reduce) { .mark { animation: none !important; } }
 
   .prompt { margin: 0; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -349,9 +327,6 @@
   <div class="study">
     <h1>Herdr Zen</h1>
     <div class="motion-controls" id="motion-controls" role="group" aria-label="Dry Garden indicators">
-      <button type="button" data-indicator="ripple" aria-pressed="true">Ripple</button>
-      <button type="button" data-indicator="breath" aria-pressed="false">Breath</button>
-      <button type="button" data-indicator="orbit" aria-pressed="false">Orbit</button>
       <button type="button" id="motion-toggle">Pause motion</button>
     </div>
     <nav class="layouts" aria-label="Mockup layouts">
@@ -360,7 +335,7 @@
       <a href="#shoji">Shōji</a>
     </nav>
   </div>
-  <main class="workspace" id="workspace" data-layout="garden" data-motion="ripple">
+  <main class="workspace" id="workspace" data-layout="garden">
     <section class="pane" aria-labelledby="session-title">
       <header>
         <div class="identity">
@@ -390,6 +365,16 @@
     </nav>
   </main>
 
+  <!-- Motion references: loading-ui.com/docs/components/morphing-infinity and /ripple -->
+  <template id="status-symbols">
+    <svg class="infinity" viewBox="0 0 24 24" stroke-width="1.85">
+      <path d="M12 12 C14.4 8.3 20.8 7.7 20.8 12 C20.8 16.3 14.4 15.7 12 12 C9.6 8.3 3.2 7.7 3.2 12 C3.2 16.3 9.6 15.7 12 12Z"/>
+    </svg>
+    <svg class="ripple" viewBox="0 0 24 24" stroke-width="1.8">
+      <circle cx="12" cy="12" r="4"/>
+      <circle cx="12" cy="12" r="6.8"/>
+    </svg>
+  </template>
   <template id="studio">
     <p>The homepage draft is ready. The first screen now leads with the work, with the studio introduction directly below it.</p>
     <ul>
@@ -416,7 +401,6 @@
   const workspace = document.querySelector('#workspace');
   const layoutLinks = [...document.querySelectorAll('.layouts a')];
   const motionControls = document.querySelector('#motion-controls');
-  const indicatorButtons = [...motionControls.querySelectorAll('[data-indicator]')];
   const motionToggle = document.querySelector('#motion-toggle');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sessionButtons = [...document.querySelectorAll('[data-session]')];
@@ -508,10 +492,8 @@
     }
   });
   sessionButtons.forEach(button => button.addEventListener('click', () => selectSession(button)));
-  indicatorButtons.forEach(button => button.addEventListener('click', () => {
-    workspace.dataset.motion = button.dataset.indicator;
-    for (const option of indicatorButtons) option.setAttribute('aria-pressed', String(option === button));
-  }));
+  const symbols = document.querySelector('#status-symbols').content;
+  document.querySelectorAll('.mark').forEach(mark => mark.append(symbols.cloneNode(true)));
   motionToggle.addEventListener('click', () => {
     const paused = workspace.toggleAttribute('data-motion-paused');
     motionToggle.textContent = paused ? 'Play motion' : 'Pause motion';
