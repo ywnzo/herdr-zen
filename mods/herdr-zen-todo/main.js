@@ -1,14 +1,15 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, focused, nextCommand, panes, props, run, spaces, theme } from "herdr";
-import { changeBoard, emptyBoard, groups, INBOX, MAX_CATEGORY, MAX_TASK, readBoard } from "./model.js";
+import { checking, exec, focused, nextCommand, panes, props, readTextFile, run, spaces, theme, window, writeTextFile } from "herdr";
+import { emptyBoard, groups, INBOX, MAX_CATEGORY, MAX_TASK, readBoard } from "./model.js";
+import { fileBoard, importTodo, patchTodo } from "./markdown.js";
+import { TodoFile, todoPath } from "./file-session.js";
 
 const MOD = "herdr-zen-todo";
 const KEY = "zen-todo-board-v1";
 const ICONS = "mods/workspace-chrome";
 const line = value => div().min_w(0).truncate().child(value);
 const glyph = (name, size, tone) => svg(`${ICONS}/${name}.svg`).size(size).flex_none().text_color(tone);
-const idFor = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 11)}`;
 const addForm = category => ({ type: "add-task", category });
 
 function button(id, title, action, t) {
@@ -27,6 +28,7 @@ export default class ZenTodo extends View {
   init(_props, cx) {
     this.spaceId = props()?.spaceId;
     this.form = addForm(INBOX);
+    this.folded = new Set();
     this.input = InputState.new({ placeholder: "Task or category name" });
     this.input.on("submit", (_event, cx) => this.submit(cx));
     this.input.on("change", (_event, cx) => {
@@ -37,6 +39,9 @@ export default class ZenTodo extends View {
         const pane = this.projectPane(spaces().find(space => space.id === this.spaceId));
         if (pane && !pane.name) run("pane.rename", { pane: pane.pane, name: "Todo" });
         if (pane && pane.pane === focused()?.pane) this.input.focus();
+      });
+      cx.timer.every(1600, cx => {
+        if (window()?.visible !== false && this.project()?.active) this.refreshFile(cx);
       });
       cx.spawn(async () => {
         for (;;) if (await nextCommand() === "focus" && this.project()) this.input.focus();
@@ -57,29 +62,68 @@ export default class ZenTodo extends View {
     return panes().find(pane => pane.mod === MOD && tabs.has(pane.tab)) ?? null;
   }
 
+  refreshFile(cx) {
+    if (checking() || this.refreshing) return;
+    const project = this.project();
+    if (!project) return;
+    this.refreshing = true;
+    cx.spawn(async cx => {
+      try {
+        if (!this.file && !this.pathUnavailable) {
+          const { folder, machine } = project;
+          const git = folder && await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on: machine, timeout: 2500 }).catch(() => null);
+          const path = todoPath(folder, git?.code === 0 ? git.stdout.trim() : null);
+          if (!path) { this.pathUnavailable = true; cx.notify(); return; }
+          this.file = new TodoFile(path, name => readTextFile(name, { on: machine }), machine ? null : writeTextFile);
+          try { this.legacy = readBoard(localStorage.getItem(KEY)); } catch { this.legacy = null; }
+        }
+        if (this.file && await this.file.refresh()) cx.notify();
+      } finally { this.refreshing = false; }
+    });
+  }
+
   board() {
     if (checking()) return emptyBoard();
-    try { return readBoard(localStorage.getItem(KEY)); } catch { return null; }
-  }
-
-  apply(action, cx) {
-    if (checking() || !this.project()) return false;
-    const board = this.board();
-    if (!board) return false;
-    const next = changeBoard(board, action);
-    if (next === board) return false;
-    try { localStorage.setItem(KEY, JSON.stringify(next)); }
-    catch {
-      this.error = "Couldn’t save the list. Your previous tasks are unchanged.";
-      cx.notify();
-      return false;
+    if (this.file?.state !== "ready" || this.file.raw?.length > 250_000) return null;
+    if (!this.memo || this.memo.raw !== this.file.raw) {
+      this.memo = { raw: this.file.raw, board: fileBoard(this.file.raw, name => this.folded.has(name)) };
     }
-    cx.notify();
-    return true;
+    return this.memo.board;
   }
 
-  begin(form, cx, text = "") {
-    this.form = form;
+  write(expected, transform, cx, saved) {
+    if (checking() || !this.project() || !this.file || this.writing) return;
+    this.writing = true;
+    cx.spawn(async cx => {
+      try {
+        const result = await this.file.save(expected, transform);
+        if (result === "saved") {
+          this.error = null;
+          saved?.(cx);
+        } else {
+          this.error = result === "conflict" ? "TODO.md changed. Reopen the item to edit the latest version."
+            : result === "invalid" ? "No change saved. Check the name or task."
+              : "Couldn’t write TODO.md on this computer.";
+        }
+      } finally { this.writing = false; cx.notify(); }
+    });
+  }
+
+  apply(action, cx, expected = this.file?.raw, saved) {
+    if (action.type === "toggle-category") {
+      const name = this.board()?.categories.find(item => item.id === action.id)?.text;
+      if (!name) return;
+      if (this.folded.has(name)) this.folded.delete(name);
+      else this.folded.add(name);
+      this.memo = null;
+      cx.notify();
+      return;
+    }
+    this.write(expected, raw => patchTodo(raw, action), cx, saved);
+  }
+
+  begin(form, cx, text = "", expected = this.file?.raw) {
+    this.form = { ...form, expected };
     this.error = null;
     this.picking = false;
     this.confirm = false;
@@ -90,7 +134,8 @@ export default class ZenTodo extends View {
   }
 
   submit(cx) {
-    const { type, category, id } = this.form;
+    const { type, category, id, expected = this.file?.raw } = this.form;
+    const snapshot = type === "add-category" || (type === "add-task" && category === INBOX) ? this.file?.raw : expected;
     const text = this.input.value().trim();
     const isCategory = type.endsWith("category");
     if (!text || text.length > (isCategory ? MAX_CATEGORY : MAX_TASK)) {
@@ -98,16 +143,12 @@ export default class ZenTodo extends View {
       cx.notify();
       return;
     }
-    if (!this.apply({ type, id: id ?? idFor(), text, category }, cx)) {
-      this.error ??= isCategory ? "Use a unique category name, or remove an unused category." : "This task couldn’t be saved.";
-      cx.notify();
-      return;
-    }
-    if (type === "add-task") {
-      const group = this.board()?.categories.find(item => item.id === category);
-      if (group?.collapsed) this.apply({ type: "toggle-category", id: category }, cx);
-    }
-    this.begin(addForm(category ?? INBOX), cx);
+    const name = this.board()?.categories.find(item => item.id === category)?.text;
+    this.apply({ type, id, text, category }, cx, snapshot, cx => {
+      if (type === "add-task" && name) { this.folded.delete(name); this.memo = null; }
+      const destination = this.board()?.categories.find(item => item.text === name)?.id ?? INBOX;
+      this.begin(addForm(destination), cx);
+    });
   }
 
   editor(board, t) {
@@ -143,27 +184,28 @@ export default class ZenTodo extends View {
       .when(!add, el => el.child(h_flex().items_center().gap(6).min_w(0)
         .child(button("todo-delete", this.confirm ? "Confirm deletion" : `Delete ${task ? "task" : "category"}`, (_event, cx) => {
           if (!this.confirm) { this.confirm = true; cx.notify(); return; }
-          if (this.apply({ type: task ? "remove-task" : "remove-category", id }, cx)) this.begin(addForm(INBOX), cx);
+          this.apply({ type: task ? "remove-task" : "remove-category", id }, cx,
+            this.form.expected, cx => this.begin(addForm(INBOX), cx));
         }, t).flex_none().text_color(t.blocked).child(this.confirm ? "Confirm delete" : "Delete"))
         .when(this.confirm && !task, note => note.child(line("Tasks move to Inbox").text_size(12).text_color(t.muted)))))
       .when(Boolean(this.error), el => el.child(div().text_size(12).text_color(t.blocked).child(this.error)));
   }
 
-  taskRow(task, t) {
-    const edit = (_event, cx) => this.begin({ type: "edit-task", id: task.id, category: task.category }, cx, task.text);
+  taskRow(task, t, snapshot) {
+    const edit = (_event, cx) => this.begin({ type: "edit-task", id: task.id, category: task.category }, cx, task.text, snapshot);
     return h_flex().id(`todo-task-${task.id}`).min_w(0).min_h(32).flex_none().items_center().gap(3)
       .child(button(`todo-check-${task.id}`, `${task.done ? "Reopen" : "Complete"}: ${task.text}`,
-        (_event, cx) => this.apply({ type: "toggle-task", id: task.id }, cx), t)
-        .size(27).px(0).justify_center().flex_none().selected(task.done)
+        (_event, cx) => this.apply({ type: "toggle-task", id: task.id }, cx, snapshot), t)
+        .disabled(!this.file?.write).size(27).px(0).justify_center().flex_none().selected(task.done)
         .child(div().size(14).flex_none().rounded(3).border_1().border_color(task.done ? t.accent : t.muted)
           .flex().items_center().justify_center()
           .when(task.done, el => el.child(glyph("check", 11, t.accent)))))
-      .child(button(`todo-edit-${task.id}`, `Edit task: ${task.text}`, edit, t).flex_1().justify_start().px(4)
+      .child(button(`todo-edit-${task.id}`, `Edit task: ${task.text}`, edit, t).disabled(!this.file?.write).flex_1().justify_start().px(4)
         .tooltip(task.text).text_size(13).text_color(task.done ? t.muted : t.foreground)
         .child(line(task.text).when(task.done, el => el.line_through())));
   }
 
-  groupRow(group, t) {
+  groupRow(group, t, snapshot) {
     const { id, text, tasks, collapsed } = group;
     const open = tasks.filter(task => !task.done).length;
     return v_flex().id(`todo-group-${id}`).min_w(0).flex_none().gap(2)
@@ -173,18 +215,27 @@ export default class ZenTodo extends View {
           .flex_1().justify_start().font_semibold().text_color(t.foreground).px(4)
           .child(glyph(collapsed ? "chevron-right" : "chevron-down", 12, t.muted))
           .child(line(text)).child(div().flex_none().ml(2).text_size(11).text_color(t.muted).child(String(open))))
-        .child(iconButton(`todo-add-${id}`, `Add task to ${text}`, "plus",
-          (_event, cx) => this.begin(addForm(id), cx), t))
-        .when(id !== INBOX, el => el.child(iconButton(`todo-category-${id}`, `Edit category: ${text}`, "square-pen",
-          (_event, cx) => this.begin({ type: "rename-category", id }, cx, text), t))))
+        .when(Boolean(this.file?.write), el => el.child(iconButton(`todo-add-${id}`, `Add task to ${text}`, "plus",
+          (_event, cx) => this.begin(addForm(id), cx, "", snapshot), t)))
+        .when(id !== INBOX && Boolean(this.file?.write), el => el.child(iconButton(`todo-category-${id}`, `Edit category: ${text}`, "square-pen",
+          (_event, cx) => this.begin({ type: "rename-category", id }, cx, text, snapshot), t))))
       .when(!collapsed && !tasks.length, el => el.child(div().pl(31).pt(4).pb(5).text_size(12).text_color(t.muted).child("No tasks yet")))
-      .when(!collapsed, el => el.children(tasks.map(task => this.taskRow(task, t))));
+      .when(!collapsed, el => el.children(tasks.map(task => this.taskRow(task, t, snapshot))));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const project = this.project();
+    if (project && !this.file && !this.pathUnavailable) this.refreshFile(cx);
     const board = project && this.board();
+    const snapshot = this.file?.raw;
+    const writable = checking() || Boolean(this.file?.write);
+    const canImport = board && this.file?.write && this.legacy?.tasks.length && importTodo(snapshot, this.legacy) !== null;
+    const status = !project ? "Open Zen: Todo from the owning project on this computer."
+      : this.pathUnavailable ? "This project has no usable folder for TODO.md."
+        : this.file?.state === "unavailable" ? "Couldn’t read TODO.md."
+          : snapshot?.length > 250_000 ? "TODO.md is too large to show in this pane."
+            : "Loading TODO.md…";
     const root = v_flex().id(MOD).size_full().min_w(0).min_h(0).items_center().bg(t.background).text_color(t.foreground)
       .on_key_down((event, cx) => {
         if (event.key !== "escape" || (!this.picking && this.form.type === "add-task")) return;
@@ -195,18 +246,22 @@ export default class ZenTodo extends View {
       .child(h_flex().min_w(0).items_center().justify_between().gap(4).flex_none()
         .child(v_flex().min_w(0).gap(1)
           .child(line("Zen Todo").font_family("Noto Serif").text_size(26).line_height("34px"))
-          .when(Boolean(project), el => el.child(line(project.name).text_size(12).text_color(t.muted).tooltip(project.name))))
+          .when(Boolean(project), el => el.child(line(`${project.name} · TODO.md`).text_size(12).text_color(t.muted)
+            .tooltip(this.file?.path ?? project.name))))
         .child(svg(`mods/${MOD}/garden.svg`).w(113).h(50).flex_initial().text_color(t.accent)))
-      .when(!project || !board, el => el.child(div().text_size(13).text_color(t.muted)
-        .child(project ? "This saved list couldn’t be read. Its data hasn’t been changed."
-          : "Open Zen: Todo from the owning project on this computer.")))
+      .when(!board, el => el.child(div().text_size(13).text_color(t.muted).child(status)))
       .when(Boolean(board), el => el
-        .child(this.editor(board, t))
+        .when(!writable, panel => panel.child(div().text_size(12).text_color(t.muted).child("Remote TODO.md · edit it in the project terminal.")))
+        .when(Boolean(canImport), panel => panel.child(button("todo-import", "Import local tasks", (_event, cx) => {
+          this.write(snapshot, raw => importTodo(raw, this.legacy), cx);
+        }, t).self_start().max_w_full().tooltip("Write your old local tasks into this project’s TODO.md")
+          .child(line(`Import ${this.legacy.tasks.length} local tasks`))))
+        .when(writable, panel => panel.child(this.editor(board, t)))
         .child(h_flex().justify_between().items_center().gap(4).flex_none()
           .child(div().text_size(12).text_color(t.muted).child("Categories"))
-          .child(button("todo-new-category", "New category", (_event, cx) => this.begin({ type: "add-category" }, cx), t)
-            .child(glyph("plus", 12, t.accent)).child(line("Category"))))
+          .when(writable, row => row.child(button("todo-new-category", "New category", (_event, cx) => this.begin({ type: "add-category" }, cx), t)
+            .child(glyph("plus", 12, t.accent)).child(line("Category")))))
         .child(v_flex().id("todo-lists").w_full().flex_1().min_h(0).pb(10).gap(11)
-          .overflow_y_scrollbar().mode("hover").children(groups(board).map(group => this.groupRow(group, t))))));
+          .overflow_y_scrollbar().mode("hover").children(groups(board).map(group => this.groupRow(group, t, snapshot))))));
   }
 }

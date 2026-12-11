@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fileBoard, patchTodo, importTodo } from "./mods/herdr-zen-todo/markdown.js";
+import { emptyBoard, INBOX } from "./mods/herdr-zen-todo/model.js";
+import { TodoFile, todoPath } from "./mods/herdr-zen-todo/file-session.js";
+
+const sample = "# TODO\r\nNarrative stays.\r\n\r\n## Work\r\n* [ ] Review `notes`\r\n  - [ ] Nested (not a top-level task)\r\n\r\n```md\r\n## Fake\r\n- [x] Not a task\r\n```\r\n\r\n## Later\r\n- [X] Done";
+
+test("agent-readable Markdown groups top-level checkboxes and ignores fenced examples", () => {
+  const board = fileBoard(sample);
+  assert.deepEqual(board.categories.map(group => group.text), ["Inbox", "Work", "Later"]);
+  assert.deepEqual(board.tasks.map(task => [task.text, task.done]), [["Review `notes`", false], ["Done", true]]);
+  assert.equal(patchTodo(sample, { type: "toggle-task", id: board.tasks[0].id }), sample.replace("* [ ] Review", "* [x] Review"));
+});
+
+test("editing and moving carry an indented continuation without rewriting surrounding Markdown", () => {
+  const board = fileBoard(sample);
+  const edited = patchTodo(sample, { type: "edit-task", id: board.tasks[0].id, category: board.categories[2].id, text: "Review **draft**" });
+  assert.ok(edited.includes("Narrative stays.\r\n\r\n## Work\r\n\r\n```md\r\n## Fake\r\n- [x] Not a task\r\n```"));
+  assert.ok(edited.includes("## Later\r\n- [X] Done\r\n* [ ] Review **draft**\r\n  - [ ] Nested (not a top-level task)"));
+  assert.equal(fileBoard(edited).tasks.at(-1).category, fileBoard(edited).categories[2].id);
+});
+
+test("deleting a category moves its checklist to Inbox, retaining surrounding prose", () => {
+  const source = "# TODO\n\n## Work\nContext **here**.\n\n- [x] Review\n\n## Later\n- [ ] Ship\n";
+  const group = fileBoard(source).categories[1];
+  const next = patchTodo(source, { type: "remove-category", id: group.id });
+  assert.equal(fileBoard(next).tasks[0].category, INBOX);
+  assert.ok(next.includes("Context **here**."));
+  assert.ok(next.includes("## Later\n- [ ] Ship\n"));
+});
+
+test("adding to an empty file creates ordinary Markdown; invalid and stale IDs cannot change it", () => {
+  const source = patchTodo(null, { type: "add-task", category: INBOX, text: "First" });
+  assert.equal(fileBoard(source).tasks[0].text, "First");
+  assert.match(source, /- \[ \] First/);
+  assert.equal(patchTodo(source, { type: "toggle-task", id: "missing" }), null);
+  assert.equal(patchTodo(source, { type: "add-category", text: "Inbox" }), null);
+  assert.equal(patchTodo(source, { type: "add-category", text: "Bad\nHeading" }), null);
+});
+
+test("import is explicit and idempotent while retaining existing tasks", () => {
+  const board = emptyBoard();
+  board.tasks.push({ id: "legacy", text: "Already completed", category: INBOX, done: true });
+  const source = "# TODO\n\n- [ ] Existing\n";
+  const next = importTodo(source, board);
+  assert.ok(next.includes("- [ ] Existing"));
+  assert.ok(next.includes("- [x] Already completed"));
+  assert.equal(importTodo(next, board), null);
+  const existingInbox = "# Todo\n\n## Inbox\n- [ ] Existing";
+  const merged = fileBoard(importTodo(existingInbox, board));
+  assert.deepEqual(merged.categories.map(group => group.text), ["Inbox"]);
+  assert.deepEqual(merged.tasks.map(task => task.text), ["Existing", "Already completed"]);
+});
+
+test("tasks in comment blocks are not touched", () => {
+  const source = "<!--\n## Hidden\n- [ ] Example\n-->\n- [ ] Visible\n";
+  assert.deepEqual(fileBoard(source).tasks.map(task => task.text), ["Visible"]);
+});
+
+test("write uses the shown snapshot and reloads rather than overwriting when an agent edits", async () => {
+  let disk = "- [ ] Agent task\n";
+  const file = new TodoFile("/project/TODO.md", async () => disk, async (_path, next, expected) => {
+    if (expected !== disk) throw new Error("stale");
+    disk = next;
+  });
+  await file.refresh();
+  const original = file.raw;
+  assert.equal(await file.save(original, raw => raw.replace("[ ]", "[x]")), "saved");
+  assert.match(disk, /\[x\]/);
+  const before = file.raw;
+  disk += "- [ ] Added by an agent\n";
+  assert.equal(await file.save(before, raw => raw.replace("[x]", "[ ]")), "conflict");
+  assert.equal(file.raw, disk);
+  assert.match(disk, /\[x\] Agent task/);
+});
+
+test("the binding uses an ancestor worktree root and rejects unrelated paths", () => {
+  assert.equal(todoPath("/project/src", "/project"), "/project/TODO.md");
+  assert.equal(todoPath("/project", null), "/project/TODO.md");
+  assert.equal(todoPath("/project", "/elsewhere"), null);
+  assert.equal(todoPath("/project-copy", "/project"), null);
+  assert.equal(todoPath("relative", null), null);
+  assert.equal(todoPath(null, null), null);
+});
