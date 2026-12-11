@@ -472,13 +472,13 @@ export default class ZenSidebar extends View {
         .child(this.heading("Needs attention", t.foreground)).children(attention));
     }
 
-    const newProject = Button.new("zen-sidebar-new-project").h_flex().h(24).px(narrow ? 0 : 6).gap(5)
-      .flex_none().items_center().justify_center().rounded(4).tab_stop(true).text_size(11.5).text_color(t.muted)
+    const newProject = Button.new("zen-sidebar-new-project").size(24)
+      .flex_none().items_center().justify_center().rounded(4).tab_stop(true).text_color(t.muted)
       .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
       .accessibility_label("New project").tooltip("New project")
-      .child(icon("plus", 13, t.muted)).when(!narrow, el => el.child("New project"))
+      .child(icon("plus", 13, t.muted))
       .on_click(() => { if (!this.drag.suppressClick) run("space.new"); });
-    if (narrow) root.child(h_flex().w_full().h(28).items_center().justify_center().child(newProject.w(24)));
+    if (narrow) root.child(h_flex().w_full().h(28).items_center().justify_center().child(newProject));
     else root.child(this.dropRow(h_flex().id("zen-project-heading").h(28).items_center().justify_between().pr(3)
       .child(this.heading("Projects", t.muted)).child(newProject), "root", t));
     const rows = narrow ? view.projects.map(project => ({ depth: 0, project }))

@@ -2,7 +2,7 @@
 
 A mod suite for Herdr Desktop with three layouts.
 
-- **Sidebar** puts sessions that need attention above a project tree with folders and drag-and-drop ordering. Click **New project** beside **Projects**, or right-click the Sidebar to create a project or folder.
+- **Sidebar** puts sessions that need attention above a project tree with folders and drag-and-drop ordering. Click the **+** icon beside **Projects**, or right-click the Sidebar to create a project or folder.
 - **Focus** gives the terminal the full window, with a searchable Launcher and a compact tab strip.
 - **Zen Mode** lets you read, reply, steer, and handle questions or approvals from a single panel with a session strip.
 
