@@ -3,6 +3,7 @@ import test from "node:test";
 import { clipboardImport, fileBoard, patchTodo, importTodo } from "./mods/herdr-zen-todo/markdown.js";
 import { emptyBoard, INBOX } from "./mods/herdr-zen-todo/model.js";
 import { TodoFile, todoPath, todoFileSelection } from "./mods/herdr-zen-todo/file-session.js";
+import { migrationPreview, migrateTodo } from "./mods/herdr-zen-todo/migration.js";
 
 const sample = "# TODO\r\nNarrative stays.\r\n\r\n## Work\r\n* [ ] Review `notes`\r\n  - [ ] Nested (not a top-level task)\r\n\r\n```md\r\n## Fake\r\n- [x] Not a task\r\n```\r\n\r\n## Later\r\n- [X] Done";
 
@@ -135,6 +136,28 @@ test("write uses the shown snapshot and reloads rather than overwriting when an 
   assert.equal(await file.save(before, raw => raw.replace("[x]", "[ ]")), "conflict");
   assert.equal(file.raw, disk);
   assert.match(disk, /\[x\] Agent task/);
+});
+
+test("migration appends once, keeps the old file, and rejects a stale preview", async () => {
+  const old = "/wrong/TODO.md", next = "/project/TODO.md";
+  const disk = { [old]: "# Source\n- [x] Done\n", [next]: "# Destination\n- [ ] Existing\n" };
+  const read = async path => disk[path];
+  const write = async (path, text, expected) => { if (disk[path] !== expected) throw Error("stale"); disk[path] = text; };
+  const src = new TodoFile(old, read, write), dst = new TodoFile(next, read, write);
+  await Promise.all([src.refresh(), dst.refresh()]);
+  const stale = migrationPreview(src, dst);
+  disk[next] += "- [ ] Agent edit\n";
+  assert.equal(await migrateTodo(src, dst, stale), "conflict");
+  assert.ok(!disk[next].includes("[x] Done"));
+  assert.equal(await migrateTodo(src, dst, migrationPreview(src, dst)), "saved");
+  assert.equal(disk[old], "# Source\n- [x] Done\n");
+  assert.match(disk[next], /Agent edit/);
+  assert.match(disk[next], /\[x\] Done/);
+  const repeat = migrationPreview(src, dst);
+  assert.equal(repeat.status, "duplicate");
+  assert.equal(await migrateTodo(src, dst, repeat), "saved");
+  assert.equal((disk[next].match(/\[x\] Done/g) ?? []).length, 1);
+  assert.equal(migrationPreview(src, src).status, "same-file");
 });
 
 test("an explicit file choice is preserved exactly and only accepts a named TODO.md", () => {

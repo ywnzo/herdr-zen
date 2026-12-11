@@ -6,6 +6,7 @@ import { fieldRows } from "./field-rows.js";
 import { ProjectDrag } from "./drag.js";
 import { clipboardImport, fileBoard, importTodo, patchTodo } from "./markdown.js";
 import { TODO_FILE_LIMIT, TodoFile, todoFileSelection, todoPath } from "./file-session.js";
+import { migrationPreview, migrateTodo } from "./migration.js";
 
 const MOD = "herdr-zen-todo";
 const KEY = "zen-todo-board-v1";
@@ -106,17 +107,32 @@ export default class ZenTodo extends View {
     });
   }
 
-  chooseFile(cx) {
+  bindFile(file, cx) {
+    localStorage.setItem(FILE_KEY, file.path);
+    this.file = file;
+    this.pathUnavailable = false;
+    this.memo = null;
+    this.context = null;
+    this.importRequest = null;
+    this.clearRequest = null;
+    this.migrationRequest = null;
+    this.folded.clear();
+    this.drag.cancel(cx);
+    this.error = null;
+  }
+
+  chooseFile(cx, migrate = false) {
     if (checking() || this.choosingFile || !this.project() || this.project().machine) return;
     if (this.form || this.writing) {
       this.error = "Finish the current edit before changing files.";
       cx.notify();
       return;
     }
+    const source = this.file;
     this.choosingFile = true;
     cx.spawn(async cx => {
       try {
-        const choice = (await pickFiles({ prompt: "Choose this project’s TODO.md", multiple: false }))?.[0];
+        const choice = (await pickFiles({ prompt: migrate ? "Choose the destination TODO.md" : "Choose this project’s TODO.md", multiple: false }))?.[0];
         if (!choice) return;
         const path = todoFileSelection(choice);
         if (!path) { this.error = "Choose a file named TODO.md."; return; }
@@ -124,17 +140,16 @@ export default class ZenTodo extends View {
         await file.refresh();
         if (file.state !== "ready" || file.raw === null) { this.error = "Couldn’t open that TODO.md."; return; }
         if (!this.project() || this.form || this.writing) return;
-        localStorage.setItem(FILE_KEY, path);
-        this.file = file;
-        this.pathUnavailable = false;
-        this.memo = null;
-        this.context = null;
-        this.importRequest = null;
-        this.clearRequest = null;
-        this.folded.clear();
-        this.drag.cancel(cx);
-        this.error = null;
-        notify({ title: "Project TODO.md selected", timeout: 1700 });
+        if (migrate) {
+          if (source !== this.file) return;
+          this.importRequest = null;
+          this.clearRequest = null;
+          this.error = null;
+          this.migrationRequest = { source, destination: file, preview: migrationPreview(source, file) };
+        } else {
+          this.bindFile(file, cx);
+          notify({ title: "Project TODO.md selected", timeout: 1700 });
+        }
       } catch { this.error = "Couldn’t save the project’s TODO.md location."; }
       finally { this.choosingFile = false; cx.notify(); }
     });
@@ -422,6 +437,7 @@ export default class ZenTodo extends View {
 
   previewImport(snapshot, incoming, cx) {
     this.clearRequest = null;
+    this.migrationRequest = null;
     const plan = clipboardImport(snapshot, incoming);
     this.importRequest = plan.status === "ready" ? { snapshot, incoming, plan } : null;
     this.error = IMPORT_ERRORS[plan.status] ?? null;
@@ -451,6 +467,49 @@ export default class ZenTodo extends View {
         }, t).text_color(t.accent).child(stale ? "Review again" : "Import Markdown")));
   }
 
+  confirmMigration(request, cx) {
+    if (this.writing || this.form || this.migrationRequest !== request || this.file !== request.source || !this.project()) return;
+    this.writing = true;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await migrateTodo(request.source, request.destination, request.preview);
+        if (result === "conflict") {
+          this.migrationRequest = { ...request, changed: true, preview: migrationPreview(request.source, request.destination) };
+          return;
+        }
+        if (result !== "saved") { this.error = "Migration couldn’t save the destination. Your old file is unchanged."; return; }
+        try { this.bindFile(request.destination, cx); }
+        catch {
+          this.migrationRequest = { ...request, changed: false, preview: migrationPreview(request.source, request.destination) };
+          this.error = "The destination is ready, but Zen couldn’t switch files. Choose it or try again.";
+          return;
+        }
+        notify({ title: "Switched to the destination TODO.md", timeout: 1700 });
+      } finally { this.writing = false; cx.notify(); }
+    });
+  }
+
+  migrationPanel(request, t) {
+    const { source, destination, preview, changed } = request;
+    const duplicate = preview.status === "duplicate";
+    const ready = preview.status === "ready" || duplicate;
+    const description = duplicate ? "The destination already contains this Markdown. Switch without copying again?"
+      : ready ? `Append ${preview.tasks} ${preview.tasks === 1 ? "task" : "tasks"} and any notes, then switch to the destination. The old file stays unchanged.`
+        : preview.status === "same-file" ? "Choose a different TODO.md." : IMPORT_ERRORS[preview.status] ?? "Both TODO.md files must be readable.";
+    const path = (label, file) => div().text_size(12).text_color(t.muted).whitespace_normal().child(`${label}: ${file.path}`);
+    return v_flex().gap(4).p(7).bg(t.surface)
+      .when(Boolean(changed), el => el.child(div().text_size(12).text_color(t.accent).child("A file changed. Review the migration again.")))
+      .child(path("From", source)).child(path("To", destination))
+      .child(div().text_size(12).whitespace_normal().child(description))
+      .child(h_flex().items_center().gap(5)
+        .child(button("todo-migrate-cancel", "Cancel migration", (_event, cx) => { this.migrationRequest = null; cx.notify(); }, t)
+          .disabled(Boolean(this.writing)).child("Cancel"))
+        .when(ready, el => el.child(button("todo-migrate-confirm", duplicate ? "Use destination" : "Migrate and switch",
+          (_event, cx) => this.confirmMigration(request, cx), t).disabled(Boolean(this.writing)).text_color(t.accent)
+          .child(duplicate ? "Use destination" : "Migrate and switch"))));
+  }
+
   boardActions(board, snapshot, t, project) {
     const folders = board ? board.categories.length - 1 : 0;
     const tasks = board?.tasks.length ?? 0;
@@ -466,6 +525,8 @@ export default class ZenTodo extends View {
       .when(this.menuOpen, el => el.child(v_flex().self_end().w(156).max_w_full().p(3).gap(1).bg(t.surface)
         .border_1().border_color(t.border)
         .when(!project.machine, list => list.child(menuButton("todo-choose-file", "Choose TODO.md…", (_event, cx) => this.chooseFile(cx))))
+        .when(Boolean(!project.machine && board && typeof snapshot === "string" && snapshot.trim()), list => list.child(
+          menuButton("todo-migrate-file", "Migrate to TODO.md…", (_event, cx) => this.chooseFile(cx, true))))
         .when(Boolean(this.file?.path), list => list.child(menuButton("todo-copy-path", "Copy file path", (_event, cx) => {
           cx.write_to_clipboard(this.file.path);
           notify({ title: "Copied TODO.md path", timeout: 1700 });
@@ -482,8 +543,10 @@ export default class ZenTodo extends View {
         .when(Boolean(board && writable), list => list.child(menuButton("todo-clear-all", "Clear all", () => {
           if (!canClear) return;
           this.importRequest = null;
+          this.migrationRequest = null;
           this.clearRequest = { snapshot, tasks, folders };
         }).disabled(!canClear || Boolean(request))))))
+      .when(Boolean(this.migrationRequest), el => el.child(this.migrationPanel(this.migrationRequest, t)))
       .when(Boolean(this.importRequest), el => el.child(this.importPreview(this.importRequest, snapshot, t)))
       .when(Boolean(request), el => el.child(v_flex().gap(4).p(7).bg(t.surface)
         .child(div().text_size(12).whitespace_normal().child(`Remove ${request.tasks} ${request.tasks === 1 ? "task" : "tasks"} and ${request.folders} ${request.folders === 1 ? "category" : "categories"} from TODO.md? Other Markdown stays.`))
@@ -536,9 +599,11 @@ export default class ZenTodo extends View {
         else if (event.key === "tab") {
           if (event.modifiers.shift) globalThis.window.focus_prev();
           else globalThis.window.focus_next();
-        } else if (event.key === "escape" && (this.clearRequest || this.importRequest)) {
+        } else if (event.key === "escape" && (this.clearRequest || this.importRequest || this.migrationRequest)) {
+          if (this.writing) return;
           this.clearRequest = null;
           this.importRequest = null;
+          this.migrationRequest = null;
           cx.notify();
         } else if (event.key === "escape" && this.menuOpen) {
           this.menuOpen = false;
@@ -562,7 +627,7 @@ export default class ZenTodo extends View {
           this.menuOpen = !this.menuOpen;
           cx.notify();
         }, t).absolute().top(0).right(0))))
-      .when(Boolean(project && (this.menuOpen || this.importRequest || this.clearRequest)), panel => panel.child(this.boardActions(board, snapshot, t, project)))
+      .when(Boolean(project && (this.menuOpen || this.importRequest || this.clearRequest || this.migrationRequest)), panel => panel.child(this.boardActions(board, snapshot, t, project)))
       .when(Boolean(this.error && !this.form), panel => panel.child(div().text_size(12).text_color(t.blocked).child(this.error)))
       .when(!board, el => el.child(div().text_size(13).text_color(t.muted).child(status)))
       .when(Boolean(board), el => el
