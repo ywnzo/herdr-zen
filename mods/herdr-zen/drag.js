@@ -57,7 +57,9 @@ export class ProjectDrag {
     if (!this.active) return;
     const id = this.pending.id;
     this.cancel(cx);
-    this.commit(id, key, this.side(key, event));
+    const side = this.side(key, event);
+    this.commit?.(id, key, side);
+    return { id, key, side };
   }
 
   clearAfterRelease(cx) {

@@ -21,6 +21,22 @@ test("editing and moving carry an indented continuation without rewriting surrou
   assert.equal(fileBoard(edited).tasks.at(-1).category, fileBoard(edited).categories[2].id);
 });
 
+test("dragging reorders tasks and moves their original Markdown between categories", () => {
+  const source = "# TODO\r\n\r\n## Work\r\n- [ ] First\r\n* [X] Second\r\n  This note moves with the task.\r\n\r\n## Later\r\n- [ ] Third\r\n";
+  const board = fileBoard(source);
+  const [first, second, third] = board.tasks;
+  const reordered = patchTodo(source, { type: "move-task", id: second.id, target: first.id, side: "before" });
+  assert.deepEqual(fileBoard(reordered).tasks.map(task => task.text), ["Second", "First", "Third"]);
+  assert.ok(reordered.includes("* [X] Second\r\n  This note moves with the task.\r\n- [ ] First"));
+  const moved = patchTodo(source, { type: "move-task", id: first.id, target: third.id, side: "after" });
+  assert.ok(moved.endsWith("## Later\r\n- [ ] Third\r\n- [ ] First\r\n"));
+  const toInbox = patchTodo(source, { type: "move-task", id: second.id, target: INBOX, side: "into" });
+  const imported = fileBoard(toInbox).tasks[0];
+  assert.deepEqual([imported.category, imported.done, ...imported.details], [INBOX, true, "This note moves with the task."]);
+  assert.equal(patchTodo(source, { type: "move-task", id: first.id, target: second.id, side: "before" }), source);
+  assert.equal(patchTodo(source, { type: "move-task", id: first.id, target: "missing", side: "into" }), null);
+});
+
 test("deleting a category moves its checklist to Inbox, retaining surrounding prose", () => {
   const source = "# TODO\n\n## Work\nContext **here**.\n\n- [x] Review\n\n## Later\n- [ ] Ship\n";
   const group = fileBoard(source).categories[1];

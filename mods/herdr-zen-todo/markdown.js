@@ -152,6 +152,17 @@ export function patchTodo(raw, action) {
       if (!task) return null;
       edits = [[task.start, task.end, ""]];
       break;
+    case "move-task": {
+      if (!task) return null;
+      const { target, side } = action;
+      const adjacent = side === "before" || side === "after" ? doc.tasks.find(item => item.id === target) : null;
+      const section = side === "into" ? doc.sections.find(item => item.id === target) : null;
+      const at = section?.at ?? (side === "before" ? adjacent?.start : adjacent?.end);
+      if (at === undefined) return null;
+      if (at >= task.start && at <= task.end) return source;
+      edits = [[task.start, task.end, ""], insert(doc, at, source.slice(task.start, task.end))];
+      break;
+    }
     case "add-category":
       if (!nameOk || doc.blockedEnd) return null;
       edits = [insert(doc, source.length, `${eol}## ${text}`)];
