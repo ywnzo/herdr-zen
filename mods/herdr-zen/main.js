@@ -18,6 +18,7 @@ import { launcherIndicator } from "./launcher-indicator.js";
 import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
+import { FolderSync } from "./folder-sync.js";
 
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
@@ -123,6 +124,9 @@ export default class ZenSidebar extends View {
       return;
     }
     if (props()?.attention || checking()) return;
+    this.folderSync = new FolderSync();
+    cx.timer.after(100, context => this.folderSync.fetch(context));
+    cx.timer.every(3500, context => this.folderSync.fetch(context));
     cx.spawn(async context => {
       for (;;) {
         const command = await nextCommand();

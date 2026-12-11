@@ -7,6 +7,8 @@ import { ProjectDrag } from "./drag.js";
 import { clipboardImport, fileBoard, importTodo, patchTodo } from "./markdown.js";
 import { TODO_FILE_LIMIT, TodoFile, todoFileSelection, todoPath } from "./file-session.js";
 import { migrationPreview, migrateTodo } from "./migration.js";
+import { bareProjectId, owningTodoProject, todoPinName } from "./project.js";
+import { coreDocuments, setCoreDocument, writeRemoteTodo } from "./core-bridge.js";
 
 const MOD = "herdr-zen-todo";
 const KEY = "zen-todo-board-v1";
@@ -50,7 +52,7 @@ export default class ZenTodo extends View {
         (event.local_position?.y ?? 0) < (event.bounds?.height ?? 28) / 2 ? "before" : "after");
     if (!checking()) {
       cx.timer.after(120, () => {
-        const pane = this.projectPane(spaces().find(space => space.id === this.spaceId));
+        const pane = this.projectPane(this.project());
         if (pane && !pane.name) run("pane.rename", { pane: pane.pane, name: "Todo" });
         if (pane && pane.pane === focused()?.pane) this.focus.focus();
       });
@@ -65,8 +67,12 @@ export default class ZenTodo extends View {
 
   project() {
     if (checking()) return { name: "Project" };
-    const project = spaces().find(space => space.id === this.spaceId);
-    return this.projectPane(project) ? project : null;
+    const allSpaces = spaces();
+    const project = this.boundSpaceId ? allSpaces.find(space => space.id === this.boundSpaceId)
+      : owningTodoProject(this.spaceId, allSpaces, panes());
+    if (!this.projectPane(project)) return null;
+    this.boundSpaceId = project.id;
+    return project;
   }
 
   projectPane(project) {
@@ -85,15 +91,15 @@ export default class ZenTodo extends View {
       try {
         if (!this.file && !this.pathUnavailable) {
           const { folder, machine } = project;
-          let path = null;
-          if (!machine) try { path = todoFileSelection(localStorage.getItem(FILE_KEY)); } catch {}
+          let path = await this.pinnedPath(project, cx);
           if (!path) {
             const git = folder && await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on: machine, timeout: 2500 }).catch(() => null);
             path = todoPath(folder, git?.code === 0 ? git.stdout.trim() : null);
           }
           if (!this.file) {
             if (!path) { this.pathUnavailable = true; cx.notify(); return; }
-            this.file = new TodoFile(path, name => readTextFile(name, { on: machine }), machine ? null : writeTextFile);
+            this.file = new TodoFile(path, name => readTextFile(name, { on: machine }),
+              machine ? (name, text, expected) => writeRemoteTodo(machine, name, text, expected) : writeTextFile);
           }
           try { this.legacy = readBoard(localStorage.getItem(KEY)); } catch { this.legacy = null; }
         }
@@ -107,8 +113,36 @@ export default class ZenTodo extends View {
     });
   }
 
+  async pinnedPath(project, cx) {
+    let local = null;
+    if (!project.machine) try { local = todoFileSelection(localStorage.getItem(FILE_KEY)); } catch {}
+    const name = todoPinName(project.id);
+    if (!name) return local;
+    try {
+      const [reply] = await coreDocuments([{ name, on: project.machine }]);
+      const entry = reply?.result;
+      if (entry?.value?.project === bareProjectId(project.id)) return todoFileSelection(entry.value.path) ?? local;
+      if (local && entry?.version === 0) this.savePin(project, local, cx, true);
+    } catch { /* Older Core or no local Node: retain the desktop pin. */ }
+    return local;
+  }
+
+  savePin(project, path, cx, onlyIfUnset = false) {
+    const name = todoPinName(project?.id);
+    if (!name) return;
+    cx.spawn(async () => {
+      try {
+        const [reply] = await coreDocuments([{ name, on: project.machine }]);
+        if (Number.isSafeInteger(reply?.result?.version) && (!onlyIfUnset || reply.result.version === 0)) {
+          await setCoreDocument(name, project.machine, reply.result.version, { project: bareProjectId(project.id), path });
+        }
+      } catch { /* The pin remains available to this desktop. */ }
+    });
+  }
+
   bindFile(file, cx) {
     localStorage.setItem(FILE_KEY, file.path);
+    this.savePin(this.project(), file.path, cx);
     this.file = file;
     this.pathUnavailable = false;
     this.memo = null;
@@ -177,7 +211,8 @@ export default class ZenTodo extends View {
           this.error = result === "conflict" ? "TODO.md changed. Reopen the item to edit the latest version."
             : result === "invalid" ? "No change saved. Check the name or task."
               : result === "too-large" ? "TODO.md is too large for this pane."
-                : "Couldn’t write TODO.md on this computer.";
+                : this.project()?.machine ? "Couldn’t write remote TODO.md. Check the connection and that Python 3 is installed there."
+                  : "Couldn’t write TODO.md on this computer.";
         }
       } finally { this.writing = false; cx.notify(); }
     });
@@ -631,7 +666,7 @@ export default class ZenTodo extends View {
       .when(Boolean(this.error && !this.form), panel => panel.child(div().text_size(12).text_color(t.blocked).child(this.error)))
       .when(!board, el => el.child(div().text_size(13).text_color(t.muted).child(status)))
       .when(Boolean(board), el => el
-        .when(!writable, panel => panel.child(div().text_size(12).text_color(t.muted).child("Remote TODO.md · edit it in the project terminal.")))
+        .when(!writable, panel => panel.child(div().text_size(12).text_color(t.muted).child("This TODO.md is read-only.")))
         .when(Boolean(canImport), panel => panel.child(button("todo-import", "Import local tasks", (_event, cx) => {
           this.write(snapshot, raw => importTodo(raw, this.legacy), cx);
         }, t).self_start().max_w_full().tooltip("Write your old local tasks into this project’s TODO.md")

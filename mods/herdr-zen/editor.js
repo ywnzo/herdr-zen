@@ -36,6 +36,7 @@ function button(id, title, action, t) {
 export class Editor {
   constructor(target, overlay, cx, returnTo) {
     this.target = target;
+    this.machine = spaces().find(space => space.active)?.machine ?? null;
     this.overlay = overlay;
     this.returnTo = returnTo;
     this.focus = cx.focus_handle();
@@ -86,7 +87,7 @@ export class Editor {
       if (kind === "newFolder" || tree.folders[id]) {
         const next = saveFolder(tree, folderId, {
           name: name || tree.folders[id]?.name, color: this.color,
-        }, parent);
+        }, parent, this.machine);
         if (next !== tree) setShared(FOLDERS_KEY, parent ? saveFolder(next, parent, { folded: false }) : next);
       }
     } else if (kind === "session") {

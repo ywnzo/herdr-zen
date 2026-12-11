@@ -113,7 +113,8 @@ def main():
                 shutil.copytree(source, mods / source.name,
                                 ignore=shutil.ignore_patterns("gpui-kit.d.ts", "config.json"))
 
-        shutil.copyfile(mods / "herdr-zen" / "drag.js", mods / "herdr-zen-todo" / "drag.js")
+        for module in ("drag.js", "core-bridge.js"):
+            shutil.copyfile(mods / "herdr-zen" / module, mods / "herdr-zen-todo" / module)
         build_sheet_tabs(installed / "sheet-tabs", mods / SHEET_TABS)
         for module in ("workspace-tools.js", "workspace-tool-slots.js"):
             shutil.copyfile(mods / "herdr-zen-tabs" / module, mods / SHEET_TABS / module)

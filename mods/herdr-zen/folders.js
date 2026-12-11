@@ -33,12 +33,12 @@ export function folderRows(tree, projects) {
   return result;
 }
 
-export function saveFolder(tree, id, fields, parentId = null) {
+export function saveFolder(tree, id, fields, parentId = null, machine = null) {
   const existing = tree.folders[id];
   if (!existing && parentId && !tree.folders[parentId]) return tree;
   const folder = existing ?? { icon: "mods/workspace-chrome/folder.svg", color: null, folded: false };
   const key = `folder:${id}`;
-  const parent = parentId ? `folder:${parentId}` : "root";
+  const parent = parentId ? `folder:${parentId}` : homeOf({ machine });
   return {
     ...tree,
     folders: { ...tree.folders, [id]: { ...folder, ...fields } },
