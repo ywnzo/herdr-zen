@@ -1,5 +1,13 @@
 const ATTENTION = { blocked: 0, done: 1 };
 
+export function sidebarRootActions(hasUndo) {
+  return [
+    { id: "new-project", label: "New project" },
+    { id: "new-folder", label: "New folder…" },
+    ...(hasUndo ? [{ id: "undo-move", label: "Undo project move", section: "history" }] : []),
+  ];
+}
+
 export function launcherSummary(attention, sessions) {
   const blocked = attention.filter(agent => agent.status === "blocked").length;
   const done = attention.length - blocked;

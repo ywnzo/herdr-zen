@@ -4,7 +4,7 @@ import {
   agents, checking, closeOverlay, focused, layout, nextCommand, notify,
   openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, theme,
 } from "herdr";
-import { launcherSummary, sidebarModel } from "./model.js";
+import { launcherSummary, sidebarModel, sidebarRootActions } from "./model.js";
 import {
   dropProject, folderRows, FOLDERS_KEY, projectPosition, projectUndo,
   reorderProject, saveFolder, undoProjectMove,
@@ -231,7 +231,7 @@ export default class ZenSidebar extends View {
     cx?.stop_propagation();
     const overlay = props()?.overlay;
     if (overlay) closeOverlay(overlay);
-    openOverlay({ mod: MOD, kind: "popup", at: event?.position ?? "pointer", width: 218, props: { menu: { kind, id } } });
+    openOverlay({ mod: MOD, kind: "popup", at: event?.position ?? "pointer", width: 202, props: { menu: { kind, id } } });
   }
 
   menuItems(menu, workspace) {
@@ -247,7 +247,7 @@ export default class ZenSidebar extends View {
       if (!session) return [];
       return [
         ["Focus session", () => leave("agent.focus", { terminal: session.address })],
-        ["Rename or change color…", cx => this.editSession(session, projects.find(space => space.id === session.space), edit, cx)],
+        ["Edit session…", cx => this.editSession(session, projects.find(space => space.id === session.space), edit, cx)],
       ];
     }
 
@@ -261,8 +261,8 @@ export default class ZenSidebar extends View {
           workspace?.browse(cx);
         }],
         ["New subfolder…", cx => edit({ kind: "newFolder", parent: menu.id }, cx)],
-        ["Rename or change color…", cx => edit({ kind: "folder", id: menu.id, name: folder.name, color: folder.color }, cx)],
-        ["Delete folder…", cx => edit({ kind: "deleteFolder", id: menu.id, name: folder.name }, cx)],
+        ["Edit folder…", cx => edit({ kind: "folder", id: menu.id, name: folder.name, color: folder.color }, cx)],
+        ["Delete folder…", cx => edit({ kind: "deleteFolder", id: menu.id, name: folder.name }, cx), "danger"],
       ];
     }
     if (menu.kind === "project") {
@@ -276,12 +276,12 @@ export default class ZenSidebar extends View {
       };
       return [
         ["Open project", () => leave("space.select", { id: space.id })],
-        ["Edit project or move to folder…", cx => this.editProject(space, edit, cx)],
+        ["Edit project…", cx => this.editProject(space, edit, cx)],
         ...(index > 0 ? [["Move up", cx => move(-1, cx)]] : []),
         ...(index >= 0 && index < count - 1 ? [["Move down", cx => move(1, cx)]] : []),
         ...(!workspace && sessions.some(agent => agent.space === space.id && agent.status === "idle" && !agent.focused)
           ? [[showIdle(space.id) ? "Hide idle sessions" : "Show idle sessions", () => toggleIdle(space.id)]] : []),
-        ["Delete project…", () => leave("space.close", { id: space.id })],
+        ["Close project…", () => leave("space.close", { id: space.id }), "danger"],
       ];
     }
     if (workspace) return [
@@ -298,40 +298,42 @@ export default class ZenSidebar extends View {
       ["Settings…", () => leave("app.settings")],
       ["Switch to Herdr Zen with sidebar", () => leave("layout.switch", { name: "herdr-zen" })],
     ];
-    const active = projects.find(project => project.active);
-    const focused = sessions.find(agent => agent.focused);
-    return [
-      ["Launcher…", () => run("herdr-zen.quick-switcher")],
-      ["Previous session", () => run("herdr-zen.previous-session")],
-      ["New folder…", () => openEditor({ kind: "newFolder" })],
-      ["Next agent needing attention", nextAttention],
-      ...(active ? [["Edit current project…", () => this.editProject(active)]] : []),
-      ...(focused ? [["Edit focused session…", () => this.editSession(focused, active)]] : []),
-      ...(shared(UNDO)?.length ? [["Undo project move", undoLastMove]] : []),
-    ];
+    const action = {
+      "new-project": () => run("space.new"),
+      "new-folder": () => openEditor({ kind: "newFolder" }),
+      "undo-move": undoLastMove,
+    };
+    return sidebarRootActions(Boolean(shared(UNDO)?.length))
+      .map(item => [item.label, action[item.id], item.section]);
   }
 
   renderMenu(menu, t) {
     const items = this.menuItems(menu);
     if (!items.length) return div().p(10).bg(t.popover).text_color(t.muted).child("This item is no longer available.");
-    const runItem = index => {
-      closeOverlay(props().overlay);
-      items[index]?.[1]();
+    const picked = Math.min(this.menuIndex, items.length - 1);
+    const close = () => closeOverlay(props().overlay);
+    const runItem = (index, cx) => {
+      close();
+      items[index]?.[1](cx);
     };
     return v_flex().id("zen-context").track_focus(this.menuFocus).w_full().p(4).gap(1)
       .bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
-        if (e.key === "enter") { cx.stop_propagation(); runItem(this.menuIndex); return; }
-        const offset = e.key === "down" ? 1 : e.key === "up" ? -1 : 0;
-        if (!offset) return;
-        this.menuIndex = (this.menuIndex + offset + items.length) % items.length;
+        if (e.key === "escape") close();
+        else if (e.key === "enter") runItem(picked, cx);
+        else if (e.key === "down" || e.key === "up") {
+          this.menuIndex = (picked + (e.key === "down" ? 1 : -1) + items.length) % items.length;
+          cx.notify();
+        } else return;
         cx.stop_propagation();
-        cx.notify();
       })
-      .children(items.map(([text], index) => Button.new(`zen-context-${index}`).h_flex()
-        .w_full().h(28).px(8).rounded(5).items_center().justify_start().text_size(12.5)
-        .when(index === this.menuIndex, el => el.bg(t.selected))
-        .hover(el => el.bg(t.hover)).child(text).on_click(() => runItem(index))));
+      .children(items.map(([text, _run, section], index) => v_flex().gap(2)
+        .when(Boolean(section && index), el => el.child(div().h(1).mx(5).my(2).bg(t.border)))
+        .child(Button.new(`zen-context-${index}`).h_flex()
+          .w_full().h(27).px(8).rounded(4).items_center().justify_start().text_size(12.5)
+          .accessibility_label(text).when(section === "danger", el => el.text_color(t.blocked))
+          .when(index === picked, el => el.bg(t.selected))
+          .hover(el => el.bg(t.hover)).child(label(text)).on_click((_e, cx) => runItem(index, cx)))));
   }
 
   agentRow(agent, project, attention, t) {
@@ -470,14 +472,15 @@ export default class ZenSidebar extends View {
         .child(this.heading("Needs attention", t.foreground)).children(attention));
     }
 
-    if (!narrow) root.child(this.dropRow(h_flex().id("zen-project-heading").h(28).items_center().justify_between().pr(4)
-      .child(this.heading("Projects", t.muted))
-      .child(Button.new("zen-new-folder").size(23).rounded(5).text_color(t.muted)
-        .hover(el => el.bg(t.hover).text_color(t.foreground))
-        .accessibility_label("New folder").tooltip("New folder")
-        .child(icon("folder-plus", 14, t.muted)).on_click(() => {
-          if (!this.drag.suppressClick) openEditor({ kind: "newFolder" });
-        })), "root", t));
+    const newProject = Button.new("zen-sidebar-new-project").h_flex().h(24).px(narrow ? 0 : 6).gap(5)
+      .flex_none().items_center().justify_center().rounded(4).tab_stop(true).text_size(11.5).text_color(t.muted)
+      .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
+      .accessibility_label("New project").tooltip("New project")
+      .child(icon("plus", 13, t.muted)).when(!narrow, el => el.child("New project"))
+      .on_click(() => { if (!this.drag.suppressClick) run("space.new"); });
+    if (narrow) root.child(h_flex().w_full().h(28).items_center().justify_center().child(newProject.w(24)));
+    else root.child(this.dropRow(h_flex().id("zen-project-heading").h(28).items_center().justify_between().pr(3)
+      .child(this.heading("Projects", t.muted)).child(newProject), "root", t));
     const rows = narrow ? view.projects.map(project => ({ depth: 0, project }))
       : folderRows(loadFolders(), view.projects);
     for (const row of rows) {

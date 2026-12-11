@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { launcherSummary, sidebarModel } from "./mods/herdr-zen/model.js";
+import { launcherSummary, sidebarModel, sidebarRootActions } from "./mods/herdr-zen/model.js";
 
 const projects = [
   { id: "lab", name: "Lab", active: true, tabs: [] },
@@ -15,6 +15,11 @@ const agents = [
   agent("blocked", "peer/lab", "blocked", 2),
   agent("busy", "lab", "working", 6),
 ];
+
+test("the Sidebar background offers creation first and undo only when there’s a move to undo", () => {
+  assert.deepEqual(sidebarRootActions(false).map(action => action.id), ["new-project", "new-folder"]);
+  assert.deepEqual(sidebarRootActions(true).map(action => action.id), ["new-project", "new-folder", "undo-move"]);
+});
 
 test("prioritizes decisions, then finished work, without duplicating agents", () => {
   const view = sidebarModel(projects, agents, false);
