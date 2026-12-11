@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { changeBoard, emptyBoard, groups, INBOX, readBoard } from "./mods/herdr-zen-todo/model.js";
-import { todoTarget } from "./mods/herdr-zen/todo-launch.js";
+import { todoTarget, todoVisible } from "./mods/herdr-zen/todo-launch.js";
 
 const act = (board, type, fields) => changeBoard(board, { type, ...fields });
 const category = (board, id = "work", text = "Work") => act(board, "add-category", { id, text });
@@ -50,4 +50,14 @@ test("opening Todo reuses a pane only in the current project, otherwise splits t
   assert.deepEqual(todoTarget(space, [terminal, foreign], "outside"), { anchor: "t1" });
   assert.deepEqual(todoTarget(space, [terminal, foreign, { pane: "todo", tab: "b", mod: "herdr-zen-todo" }], "t1"), { pane: "todo", tab: "b" });
   assert.equal(todoTarget(space, [foreign], null), null);
+});
+
+test("Todo toggle only closes a pane visible in the selected tab", () => {
+  const space = { tabs: [{ id: "current", active: true }, { id: "other" }] };
+  const todo = { pane: "todo", tab: "current", mod: "herdr-zen-todo" };
+  assert.equal(todoVisible(space, [todo]), true);
+  assert.equal(todoVisible(space, [{ ...todo, tab: "other" }]), false);
+  assert.equal(todoVisible(space, [todo, { pane: "shell", tab: "current", zoomed: true }]), false);
+  assert.equal(todoVisible(space, [{ ...todo, zoomed: true }]), true);
+  assert.equal(todoVisible(space, []), false);
 });

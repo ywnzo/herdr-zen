@@ -117,6 +117,8 @@ def main():
         build_sheet_tabs(installed / "sheet-tabs", mods / SHEET_TABS)
         for module in ("workspace-tools.js", "workspace-tool-slots.js"):
             shutil.copyfile(mods / "herdr-zen-tabs" / module, mods / SHEET_TABS / module)
+        for name in ("herdr-zen-tabs", SHEET_TABS):
+            shutil.copyfile(mods / "herdr-zen" / "todo-launch.js", mods / name / "todo-launch.js")
         build_sheet_footer(installed / "sheet-side", mods / SHEET_FOOTER)
         for name in ("herdr-zen-tabs", SHEET_TABS):
             for module in INDICATOR_MODULES:

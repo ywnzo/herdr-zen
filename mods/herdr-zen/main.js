@@ -16,7 +16,7 @@ import { Switcher } from "./switcher.js";
 import { WorkspaceSwitcher } from "./workspace.js";
 import { launcherIndicator } from "./launcher-indicator.js";
 import { statusIndicator } from "./status-indicator.js";
-import { TODO_MOD, todoTarget } from "./todo-launch.js";
+import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
@@ -141,7 +141,7 @@ export default class ZenSidebar extends View {
         }
         if (command === "next-attention") nextAttention();
         if (command === "quick-switcher") this.openSwitcher();
-        if (command === "todo") this.openTodo();
+        if (command === "todo" || command === "toggle-todo") this.openTodo(command === "toggle-todo");
         if (command === "previous-session") this.jumpBack();
         if (command === "finished") {
           openOverlay({ mod: "herdr-zen-quiet", kind: "popup", at: "top", offset: 46, width: 460, props: { inbox: true } });
@@ -183,13 +183,19 @@ export default class ZenSidebar extends View {
       props: { switcher: { recent: this.recent, current } } });
   }
 
-  openTodo() {
+  openTodo(toggle = false) {
     const space = spaces().find(space => space.active);
-    const target = todoTarget(space, panes(), focused()?.pane);
+    const allPanes = panes();
+    const target = todoTarget(space, allPanes, focused()?.pane);
     if (!target) return notify({ title: "Open a project tab first", timeout: 2000 });
-    if (shared("layout") === "herdr-zen-mode") run("layout.switch", { name: "herdr-zen-focus" });
+    const inMode = shared("layout") === "herdr-zen-mode";
+    if (inMode) run("layout.switch", { name: "herdr-zen-focus" });
     if (target.pane) {
+      this.todoPending = null;
+      if (!inMode && toggle && todoVisible(space, allPanes)) return run("pane.close", { pane: target.pane });
       if (!space.tabs.find(tab => tab.id === target.tab)?.active) run("tab.select", { id: target.tab });
+      const coversTodo = allPanes.find(pane => pane.tab === target.tab && pane.pane !== target.pane && pane.zoomed);
+      if (coversTodo) run("pane.zoom", { pane: coversTodo.pane });
       run("pane.focus", { pane: target.pane });
     } else {
       if (this.todoPending?.space === space.id && Date.now() < this.todoPending.until) return;
