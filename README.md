@@ -22,6 +22,8 @@ The build uses your local Chat configuration and Herdr’s installed `sheet-tabs
 
 **Zen Status Bar** ships with Sidebar and Focus. It shows the current folder, Git branch, and model when the focused Codex or Pi terminal exposes it. Open **Status details** for read-only Git counts and quota readings. Quotas are optional: if Usage Bar is already installed, its existing collector supplies the readings; Zen does not make provider requests or read provider credentials.
 
+**Zen Todo** opens beside the current tab from **Zen: Todo** in the command palette. Each project has a local checklist with collapsible categories; deleting a category moves its tasks to Inbox. Click a task to edit or move it. Closing the pane leaves the list intact, and opening Todo again returns to the project’s existing pane. In Zen Mode, the command switches to Focus to show the split.
+
 The Sidebar, Launcher, and tabs use Zen Mode’s compact status indicators: Morphing Infinity for working, Ripple for unread finishes, and a steady marker for requests that need input.
 
 ## Shortcuts

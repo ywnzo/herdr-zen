@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import {
   agents, checking, closeOverlay, focused, layout, nextCommand, notify,
-  openOverlay, props, run, setAgentOrder, setShared, shared, spaces, theme,
+  openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, theme,
 } from "herdr";
 import { launcherSummary, sidebarModel } from "./model.js";
 import {
@@ -16,6 +16,7 @@ import { Switcher } from "./switcher.js";
 import { WorkspaceSwitcher } from "./workspace.js";
 import { launcherIndicator } from "./launcher-indicator.js";
 import { statusIndicator } from "./status-indicator.js";
+import { TODO_MOD, todoTarget } from "./todo-launch.js";
 
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
@@ -140,6 +141,7 @@ export default class ZenSidebar extends View {
         }
         if (command === "next-attention") nextAttention();
         if (command === "quick-switcher") this.openSwitcher();
+        if (command === "todo") this.openTodo();
         if (command === "previous-session") this.jumpBack();
         if (command === "finished") {
           openOverlay({ mod: "herdr-zen-quiet", kind: "popup", at: "top", offset: 46, width: 460, props: { inbox: true } });
@@ -179,6 +181,21 @@ export default class ZenSidebar extends View {
     }
     openOverlay({ mod: MOD, kind: "popup", at: "top", offset: 40, width: 490,
       props: { switcher: { recent: this.recent, current } } });
+  }
+
+  openTodo() {
+    const space = spaces().find(space => space.active);
+    const target = todoTarget(space, panes(), focused()?.pane);
+    if (!target) return notify({ title: "Open a project tab first", timeout: 2000 });
+    if (shared("layout") === "herdr-zen-mode") run("layout.switch", { name: "herdr-zen-focus" });
+    if (target.pane) {
+      if (!space.tabs.find(tab => tab.id === target.tab)?.active) run("tab.select", { id: target.tab });
+      run("pane.focus", { pane: target.pane });
+    } else {
+      if (this.todoPending?.space === space.id && Date.now() < this.todoPending.until) return;
+      this.todoPending = { space: space.id, until: Date.now() + 700 };
+      run("pane.split", { pane: target.anchor, direction: "right", mod: TODO_MOD, props: { spaceId: space.id } });
+    }
   }
 
   jumpBack() {

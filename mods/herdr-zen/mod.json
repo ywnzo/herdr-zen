@@ -7,6 +7,7 @@
     { "title": "Zen: Launcher", "command": "herdr-zen.quick-switcher", "words": "quick switcher go to focus project live agent session" },
     { "title": "Zen: Previous session", "command": "herdr-zen.previous-session", "words": "go back toggle focus last agent" },
     { "title": "Zen: Finished sessions", "command": "herdr-zen.finished", "words": "quiet completed inbox review agents" },
+    { "title": "Zen: Todo", "command": "herdr-zen.todo", "words": "tasks checklist categories project" },
     { "title": "Zen: Presets", "command": "herdr-zen.presets", "words": "save terminal arrangement split layout" },
     {
       "title": "Zen: Jump to an agent needing attention",
