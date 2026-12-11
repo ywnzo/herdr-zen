@@ -1,14 +1,15 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, Input, InputState, Popup, ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, exec, focused, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, theme, window, writeTextFile } from "herdr";
+import { checking, exec, focused, nextCommand, notify, panes, pickFiles, props, readTextFile, run, settings, spaces, theme, window, writeTextFile } from "herdr";
 import { emptyBoard, INBOX, MAX_CATEGORY, MAX_TASK, readBoard } from "./model.js";
 import { fieldRows } from "./field-rows.js";
 import { ProjectDrag } from "./drag.js";
 import { clipboardImport, fileBoard, importTodo, patchTodo } from "./markdown.js";
-import { TODO_FILE_LIMIT, TodoFile, todoPath } from "./file-session.js";
+import { TODO_FILE_LIMIT, TodoFile, todoFileSelection, todoPath } from "./file-session.js";
 
 const MOD = "herdr-zen-todo";
 const KEY = "zen-todo-board-v1";
+const FILE_KEY = "zen-todo-file";
 const ICONS = "mods/workspace-chrome";
 const IMPORT_ERRORS = {
   empty: "There’s no Markdown text on the clipboard.",
@@ -83,18 +84,59 @@ export default class ZenTodo extends View {
       try {
         if (!this.file && !this.pathUnavailable) {
           const { folder, machine } = project;
-          const git = folder && await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on: machine, timeout: 2500 }).catch(() => null);
-          const path = todoPath(folder, git?.code === 0 ? git.stdout.trim() : null);
-          if (!path) { this.pathUnavailable = true; cx.notify(); return; }
-          this.file = new TodoFile(path, name => readTextFile(name, { on: machine }), machine ? null : writeTextFile);
+          let path = null;
+          if (!machine) try { path = todoFileSelection(localStorage.getItem(FILE_KEY)); } catch {}
+          if (!path) {
+            const git = folder && await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on: machine, timeout: 2500 }).catch(() => null);
+            path = todoPath(folder, git?.code === 0 ? git.stdout.trim() : null);
+          }
+          if (!this.file) {
+            if (!path) { this.pathUnavailable = true; cx.notify(); return; }
+            this.file = new TodoFile(path, name => readTextFile(name, { on: machine }), machine ? null : writeTextFile);
+          }
           try { this.legacy = readBoard(localStorage.getItem(KEY)); } catch { this.legacy = null; }
         }
-        if (this.file && await this.file.refresh()) {
+        const file = this.file;
+        if (file && await file.refresh() && file === this.file) {
           if (this.context && this.context.snapshot !== this.file.raw) this.context = null;
           if (this.drag.pending && this.drag.pending.id.snapshot !== this.file.raw) this.drag.cancel(cx);
           cx.notify();
         }
       } finally { this.refreshing = false; }
+    });
+  }
+
+  chooseFile(cx) {
+    if (checking() || this.choosingFile || !this.project() || this.project().machine) return;
+    if (this.form || this.writing) {
+      this.error = "Finish the current edit before changing files.";
+      cx.notify();
+      return;
+    }
+    this.choosingFile = true;
+    cx.spawn(async cx => {
+      try {
+        const choice = (await pickFiles({ prompt: "Choose this project’s TODO.md", multiple: false }))?.[0];
+        if (!choice) return;
+        const path = todoFileSelection(choice);
+        if (!path) { this.error = "Choose a file named TODO.md."; return; }
+        const file = new TodoFile(path, readTextFile, writeTextFile);
+        await file.refresh();
+        if (file.state !== "ready" || file.raw === null) { this.error = "Couldn’t open that TODO.md."; return; }
+        if (!this.project() || this.form || this.writing) return;
+        localStorage.setItem(FILE_KEY, path);
+        this.file = file;
+        this.pathUnavailable = false;
+        this.memo = null;
+        this.context = null;
+        this.importRequest = null;
+        this.clearRequest = null;
+        this.folded.clear();
+        this.drag.cancel(cx);
+        this.error = null;
+        notify({ title: "Project TODO.md selected", timeout: 1700 });
+      } catch { this.error = "Couldn’t save the project’s TODO.md location."; }
+      finally { this.choosingFile = false; cx.notify(); }
     });
   }
 
@@ -409,9 +451,9 @@ export default class ZenTodo extends View {
         }, t).text_color(t.accent).child(stale ? "Review again" : "Import Markdown")));
   }
 
-  boardActions(board, snapshot, t) {
-    const folders = board.categories.length - 1;
-    const tasks = board.tasks.length;
+  boardActions(board, snapshot, t, project) {
+    const folders = board ? board.categories.length - 1 : 0;
+    const tasks = board?.tasks.length ?? 0;
     const canClear = Boolean(this.file?.write) && Boolean(tasks || folders);
     const request = this.clearRequest;
     const writable = Boolean(this.file?.write);
@@ -423,16 +465,21 @@ export default class ZenTodo extends View {
     return v_flex().gap(4).flex_none()
       .when(this.menuOpen, el => el.child(v_flex().self_end().w(156).max_w_full().p(3).gap(1).bg(t.surface)
         .border_1().border_color(t.border)
-        .when(writable, list => list.child(menuButton("todo-new-category", "New category", (_event, cx) => this.begin({ type: "add-category" }, cx))))
+        .when(!project.machine, list => list.child(menuButton("todo-choose-file", "Choose TODO.md…", (_event, cx) => this.chooseFile(cx))))
+        .when(Boolean(this.file?.path), list => list.child(menuButton("todo-copy-path", "Copy file path", (_event, cx) => {
+          cx.write_to_clipboard(this.file.path);
+          notify({ title: "Copied TODO.md path", timeout: 1700 });
+        }).tooltip(this.file?.path ?? "")))
+        .when(Boolean(board && writable), list => list.child(menuButton("todo-new-category", "New category", (_event, cx) => this.begin({ type: "add-category" }, cx))))
         .child(menuButton("todo-copy-markdown", "Copy Markdown", (_event, cx) => {
           if (typeof snapshot !== "string") return;
           cx.write_to_clipboard(snapshot);
           notify({ title: "Copied TODO.md", timeout: 1700 });
         }).disabled(typeof snapshot !== "string"))
-        .when(writable, list => list.child(menuButton("todo-paste-markdown", "Import Markdown", (_event, cx) => {
+        .when(Boolean(board && writable), list => list.child(menuButton("todo-paste-markdown", "Import Markdown", (_event, cx) => {
           this.previewImport(snapshot, cx.read_from_clipboard(), cx);
         })))
-        .when(writable, list => list.child(menuButton("todo-clear-all", "Clear all", () => {
+        .when(Boolean(board && writable), list => list.child(menuButton("todo-clear-all", "Clear all", () => {
           if (!canClear) return;
           this.importRequest = null;
           this.clearRequest = { snapshot, tasks, folders };
@@ -511,15 +558,15 @@ export default class ZenTodo extends View {
         .child(v_flex().items_center().min_w(0).gap(3).px(28)
           .child(line("Todo").font_family("Noto Serif").text_size(25).line_height("32px"))
           .child(svg(`mods/${MOD}/rake.svg`).w(43).h(10).flex_none().opacity(.62).text_color(t.accent)))
-        .when(Boolean(board), el => el.child(this.moreButton("todo-actions", "Todo actions", (_event, cx) => {
+        .when(Boolean(project && (board || !project.machine)), el => el.child(this.moreButton("todo-actions", "Todo actions", (_event, cx) => {
           this.menuOpen = !this.menuOpen;
           cx.notify();
         }, t).absolute().top(0).right(0))))
+      .when(Boolean(project && (this.menuOpen || this.importRequest || this.clearRequest)), panel => panel.child(this.boardActions(board, snapshot, t, project)))
+      .when(Boolean(this.error && !this.form), panel => panel.child(div().text_size(12).text_color(t.blocked).child(this.error)))
       .when(!board, el => el.child(div().text_size(13).text_color(t.muted).child(status)))
       .when(Boolean(board), el => el
-        .when(Boolean(this.menuOpen || this.importRequest || this.clearRequest), panel => panel.child(this.boardActions(board, snapshot, t)))
         .when(!writable, panel => panel.child(div().text_size(12).text_color(t.muted).child("Remote TODO.md · edit it in the project terminal.")))
-        .when(Boolean(this.error && !this.form), panel => panel.child(div().text_size(12).text_color(t.blocked).child(this.error)))
         .when(Boolean(canImport), panel => panel.child(button("todo-import", "Import local tasks", (_event, cx) => {
           this.write(snapshot, raw => importTodo(raw, this.legacy), cx);
         }, t).self_start().max_w_full().tooltip("Write your old local tasks into this project’s TODO.md")

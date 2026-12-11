@@ -49,6 +49,10 @@ export class TodoFile {
 const absolute = path => typeof path === "string" && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path) && !/[\r\n\0]/.test(path);
 const cleanPath = path => path.replace(/[\\/]+$/, "");
 
+export function todoFileSelection(path) {
+  return absolute(path) && /[\\/]TODO\.md$/.test(path) ? path : null;
+}
+
 export function todoPath(folder, gitRoot) {
   if (!absolute(folder)) return null;
   if (gitRoot != null && !absolute(gitRoot)) return null;

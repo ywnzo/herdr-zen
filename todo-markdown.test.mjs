@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { clipboardImport, fileBoard, patchTodo, importTodo } from "./mods/herdr-zen-todo/markdown.js";
 import { emptyBoard, INBOX } from "./mods/herdr-zen-todo/model.js";
-import { TodoFile, todoPath } from "./mods/herdr-zen-todo/file-session.js";
+import { TodoFile, todoPath, todoFileSelection } from "./mods/herdr-zen-todo/file-session.js";
 
 const sample = "# TODO\r\nNarrative stays.\r\n\r\n## Work\r\n* [ ] Review `notes`\r\n  - [ ] Nested (not a top-level task)\r\n\r\n```md\r\n## Fake\r\n- [x] Not a task\r\n```\r\n\r\n## Later\r\n- [X] Done";
 
@@ -135,6 +135,15 @@ test("write uses the shown snapshot and reloads rather than overwriting when an 
   assert.equal(await file.save(before, raw => raw.replace("[x]", "[ ]")), "conflict");
   assert.equal(file.raw, disk);
   assert.match(disk, /\[x\] Agent task/);
+});
+
+test("an explicit file choice is preserved exactly and only accepts a named TODO.md", () => {
+  assert.equal(todoFileSelection("/work/Engineering/Field notes/TODO.md"), "/work/Engineering/Field notes/TODO.md");
+  assert.equal(todoFileSelection("D:\\Work\\TODO.md"), "D:\\Work\\TODO.md");
+  assert.equal(todoFileSelection("relative/TODO.md"), null);
+  assert.equal(todoFileSelection("/work/TODO.md.bak"), null);
+  assert.equal(todoFileSelection("/work/README.md"), null);
+  assert.equal(todoFileSelection("/work\n/TODO.md"), null);
 });
 
 test("the binding uses an ancestor worktree root and rejects unrelated paths", () => {
