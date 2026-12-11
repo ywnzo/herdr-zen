@@ -4,6 +4,8 @@ import { checking, closeOverlay, focused, layout, nextCommand, openOverlay, pane
 import { leadPanes, partitionTabs, tabLabel, TAB_GAP, TAB_WIDTH } from "./model.js";
 import { findBlock, ProjectPanels } from "./panels.js";
 import { statusIndicator } from "./status-indicator.js";
+import { workspaceToolSlots } from "./workspace-tool-slots.js";
+import { workspaceTools } from "./workspace-tools.js";
 
 const MOD = "herdr-zen-tabs";
 const BAR_HEIGHT = 29;
@@ -222,7 +224,15 @@ export default class ZenTabs extends View {
     const activePane = focused()?.pane;
     const activeTerminal = panes().find(pane => pane.pane === activePane)?.terminal;
     const chatTerminal = terminals().find(item => item.address === activeTerminal && item.labels?.["herdr-chat.zen-tui"]);
-    const toolbar = h_flex().h(BAR_HEIGHT).flex_shrink_0().items_center().gap(compact ? 1 : 3)
+    const gap = compact ? 1 : 3;
+    const showCaptions = barWidth >= 155;
+    const windows = windowState?.buttons;
+    const captionSize = windowState?.platform === "windows" && !compact ? 28 : 21;
+    const captionWidth = windows ? 4 + (compact ? 2 : 8) + (showCaptions ? 3 * captionSize + 6 : captionSize) : 0;
+    const chatWidth = chatTerminal ? (compact ? 28 : 106) + gap : 0;
+    const toolRoom = barWidth - left - (compact ? 2 : 8) - 4 - 52 - (2 * buttonSize + 2 * gap) - captionWidth - chatWidth;
+    const tools = workspaceToolSlots(enabled, toolRoom, compact);
+    const toolbar = h_flex().h(BAR_HEIGHT).flex_shrink_0().items_center().gap(gap)
       .when(Boolean(chatTerminal), el => el.child(Button.new("zen-tabs-return-chat").h_flex()
         .h(buttonSize).px(7).gap(5).flex_shrink_0().items_center().rounded(6).tab_stop(true)
         .text_size(12).text_color(t.foreground).hover(button => button.bg(t.hover)).focus(button => button.bg(t.selected))
@@ -233,13 +243,9 @@ export default class ZenTabs extends View {
         glyph("chevron-down"), () => this.openMore(), t, buttonSize))
       .child(control("zen-tabs-new", "New tab", glyph("plus"),
         () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), t, buttonSize));
-    for (const [id, label, asset] of [["files", "Files", "files"], ["changes", "Changes", "git-compare"]]) {
-      if (barWidth < 195 || !enabled.includes(id)) continue;
-      const selected = display === id;
-      toolbar.child(control(`zen-tabs-${id}`, label, glyph(asset),
-        (_event, cx) => this.panels.choose(space, selected ? null : id, cx), t, buttonSize, selected));
-    }
-    if (windowState?.buttons) toolbar.child(windowControls(windowState, t, compact, barWidth >= 155));
+    if (tools.ids.length) toolbar.child(workspaceTools(tools, t, display,
+      (id, _event, cx) => this.panels.choose(space, display === id ? null : id, cx)));
+    if (windows) toolbar.child(windowControls(windowState, t, compact, showCaptions));
     return h_flex().id("zen-tabs-bar").size_full().min_w(0).items_end().pb(3).pl(left).pr(compact ? 2 : 8).gap(4)
       .on_size_change(({ width }, cx) => {
         if (this.barWidth !== width) { this.barWidth = width; cx.notify(); }

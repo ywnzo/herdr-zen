@@ -17,7 +17,7 @@ INDICATOR_MODULES = ("indicator-assets.js", "status-indicator.js")
 
 
 def build_sheet_tabs(source, destination):
-    """Keep the installed sheet bar's behavior; replace only its status marks."""
+    """Keep the sheet tab behavior with Zen's status marks and workspace toolbar."""
     code = (source / "main.js").read_text()
     changes = [
         ('svg(`mods/sheet-tabs/', f'svg(`mods/{SHEET_TABS}/'),
@@ -32,12 +32,34 @@ def build_sheet_tabs(source, destination):
          '        .when(!squeeze && Boolean(tabStatus(c)), el => el.child(statusIndicator(c.status, t)))'),
         ('.tooltip(name)))', '.tooltip(tabCaption(c, lead))))\n'
          '        .when(!c.active && Boolean(tabStatus(c)), el => el.tooltip(tabCaption(c, lead)))'),
+        ('    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);\n'
+         '    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;\n'
+         '    const panelLabels = tabRoom >= 110 + panelWidths;\n'
+         '    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;\n'
+         '    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);',
+         '    const tools = workspaceToolSlots(enabled, tabRoom - 110, compact);\n'
+         '    const tabWidth = tabRoom - tools.width;'),
+        ('    const panelButton = (id, label, icon) => {\n'
+         '      const on = panel && !panel.hidden && body?.active === id;\n'
+         '      return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)\n'
+         '        .accessibility_label(label).when(!panelLabels, el => el.tooltip(label))\n'
+         '        .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)\n'
+         '        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)\n'
+         '        .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14)).when(panelLabels, el => el.child(label));\n'
+         '    };',
+         '    const display = shownPanel(panel, body);'),
+        ('        .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))\n'
+         '        .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))',
+         '        .when(tools.ids.length > 0, el => el.child(workspaceTools(tools, t, display,\n'
+         '          (id, _event, cx) => this.choosePanel(space, display === id ? null : id, cx))))'),
     ]
     for before, after in changes:
         if code.count(before) != 1:
             raise SystemExit(f"Unsupported sheet-tabs source: expected one match for {before.splitlines()[0]}")
         code = code.replace(before, after)
-    code = ('import { statusIndicator } from "./status-indicator.js";\n' + code)
+    code = ('import { statusIndicator } from "./status-indicator.js";\n'
+            'import { workspaceToolSlots } from "./workspace-tool-slots.js";\n'
+            'import { workspaceTools } from "./workspace-tools.js";\n' + code)
     code += ('\nconst TAB_STATUS = { working: "Working", done: "Finished", blocked: "Needs input" };\n'
              'const tabStatus = tab => TAB_STATUS[tab.status];\n'
              'const tabCaption = (tab, lead) => [label(tab, lead), tabStatus(tab)].filter(Boolean).join(" · ");\n')
@@ -92,6 +114,8 @@ def main():
                                 ignore=shutil.ignore_patterns("gpui-kit.d.ts", "config.json"))
 
         build_sheet_tabs(installed / "sheet-tabs", mods / SHEET_TABS)
+        for module in ("workspace-tools.js", "workspace-tool-slots.js"):
+            shutil.copyfile(mods / "herdr-zen-tabs" / module, mods / SHEET_TABS / module)
         build_sheet_footer(installed / "sheet-side", mods / SHEET_FOOTER)
         for name in ("herdr-zen-tabs", SHEET_TABS):
             for module in INDICATOR_MODULES:
