@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createdFolderProject, folderMachine, placeNewFolderProject } from "./mods/herdr-zen/folder-project.js";
 import { folderRows, saveFolder, deleteFolder, moveProject, foldersFor, projectPosition, reorderProject, dropProject, projectUndo, undoProjectMove } from "./mods/herdr-zen/folders.js";
 
 const tree = {
@@ -12,6 +13,32 @@ const tree = {
 const projects = [
   {space:{id:"a",machine:null}}, {space:{id:"server/b",machine:"server"}}, {space:{id:"c",machine:null}},
 ];
+
+test("a folder project is matched by its temporary tab and machine, not by changed focus", () => {
+  const marker = "Opening test project";
+  const matching = { id: "server/new", machine: "server", tabs: [{ id: "marked", name: marker }] };
+  const spaces = [
+    { id: "unrelated", machine: "server", active: true, tabs: [{ id: "normal", name: "Terminal" }] },
+    { ...matching, id: "wrong-machine", machine: null }, matching,
+  ];
+  assert.deepEqual(createdFolderProject(spaces, new Set(), "server", marker), { space: matching, tab: "marked" });
+  assert.equal(createdFolderProject(spaces, new Set(["server/new"]), "server", marker), null);
+  assert.equal(createdFolderProject([...spaces, { ...matching, id: "server/ambiguous" }], new Set(), "server", marker), null);
+});
+
+test("adding to a nested folder opens its ancestors without touching other projects or machines", () => {
+  const folded = saveFolder(saveFolder(tree, "remote", { folded: true }), "child", { name: "Child", folded: true }, "remote");
+  const space = { id: "server/new", machine: "server" };
+  assert.equal(folderMachine(folded, "child"), "server");
+  assert.equal(folderMachine(folded, "local"), null);
+  assert.equal(folderMachine(folded, "missing"), undefined);
+  const next = placeNewFolderProject(folded, space, "child");
+  assert.deepEqual(next.children["folder:child"], ["space:server/new"]);
+  assert.deepEqual(next.children["folder:local"], ["space:a"]);
+  assert.equal(next.folders.child.folded, false);
+  assert.equal(next.folders.remote.folded, false);
+  assert.equal(placeNewFolderProject(folded, { id: "wrong", machine: null }, "child"), folded);
+});
 
 test("shares nested folders and keeps every live workspace reachable", () => {
   const keys = folderRows(tree, projects).map(row => [row.key,row.depth]);

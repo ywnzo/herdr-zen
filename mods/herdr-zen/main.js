@@ -17,11 +17,13 @@ import { WorkspaceSwitcher } from "./workspace.js";
 import { launcherIndicator } from "./launcher-indicator.js";
 import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
+import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
 const UNDO = "herdr-zen.project-undo";
 const IDLE = "herdr-zen.show-idle";
+const NEW_FOLDER_PROJECT = "new-project-in-folder:";
 
 function showIdle(id) {
   return shared(IDLE)?.[id] === true;
@@ -121,9 +123,13 @@ export default class ZenSidebar extends View {
       return;
     }
     if (props()?.attention || checking()) return;
-    cx.spawn(async () => {
+    cx.spawn(async context => {
       for (;;) {
         const command = await nextCommand();
+        if (command.startsWith(NEW_FOLDER_PROJECT)) {
+          this.newProjectInFolder(command.slice(NEW_FOLDER_PROJECT.length), context);
+          continue;
+        }
         if (command === "new-folder") {
           openEditor({ kind: "newFolder" });
           continue;
@@ -204,6 +210,36 @@ export default class ZenSidebar extends View {
     }
   }
 
+  newProjectInFolder(folderId, cx) {
+    const machine = folderMachine(loadFolders(), folderId);
+    if (machine === undefined) return notify({ title: "That folder no longer exists", timeout: 2200 });
+    const before = spaces();
+    const active = before.find(space => space.active)?.id;
+    const previous = new Set(before.map(space => space.id));
+    // run() cannot return the new ID. Mark its first tab so a different
+    // project created or focused concurrently is never put into this folder.
+    const mark = `Opening project ${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+    const until = Date.now() + 20000;
+    const find = context => {
+      const created = createdFolderProject(spaces(), previous, machine, mark);
+      if (!created) {
+        if (Date.now() < until) context.timer.after(180, find);
+        else notify({ title: "Couldn’t locate the new project", timeout: 2400 });
+        return;
+      }
+      const tree = loadFolders();
+      const next = placeNewFolderProject(tree, created.space, folderId);
+      if (next !== tree) setShared(FOLDERS_KEY, next);
+      if (!next.children[`folder:${folderId}`]?.includes(`space:${created.space.id}`)) {
+        notify({ title: "The new project opened outside the folder", timeout: 2400 });
+      }
+      run("tab.rename", { id: created.tab, name: "" });
+      if (spaces().find(space => space.active)?.id === active) run("space.select", { id: created.space.id });
+    };
+    run("space.new", { tab: mark, machine: machine ?? "", focus: false });
+    cx.timer.after(120, find);
+  }
+
   jumpBack() {
     const sessions = agents();
     const address = previousSession(this.recent, sessions, this.recordFocus(sessions));
@@ -256,6 +292,7 @@ export default class ZenSidebar extends View {
       const folder = tree.folders[menu.id];
       if (!folder) return [];
       return [
+        ["New project", () => leave(`${MOD}.${NEW_FOLDER_PROJECT}${menu.id}`)],
         [folder.folded ? "Expand folder" : "Collapse folder", cx => {
           updateFolderFold(menu.id, !folder.folded);
           workspace?.browse(cx);
