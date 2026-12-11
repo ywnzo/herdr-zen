@@ -53,6 +53,25 @@ test("import is explicit and idempotent while retaining existing tasks", () => {
   assert.deepEqual(merged.tasks.map(task => task.text), ["Existing", "Already completed"]);
 });
 
+test("show task details and authored blank lines, without consuming neighboring headings", () => {
+  const source = "## Work\r\n- [ ] First line\r\n  Extra detail goes here.\r\n\r\n  Second paragraph.\r\n  ## Later\r\n- [ ] Different task\r\n";
+  const board = fileBoard(source);
+  assert.deepEqual(board.categories.map(group => group.text), ["Inbox", "Work", "Later"]);
+  assert.deepEqual(board.tasks[0].details, ["Extra detail goes here.", "", "Second paragraph."]);
+  assert.deepEqual(board.tasks[1].details, []);
+});
+
+test("clear all removes the checklist and categories but keeps unrelated content", () => {
+  const source = "# TODO\r\nKeep this note.\r\n\r\n- [ ] Unsorted\r\n## Work\r\n- [x] A task\r\n  Task detail\r\n## Empty\r\n\r\n## Reference\r\nKeep this paragraph and its heading.\r\n  <!--\r\n- [ ] Not a real task\r\n-->\r\n\r\n```md\r\n## Example\r\n- [ ] Sample only\r\n```\r\n";
+  const next = patchTodo(source, { type: "clear-all" });
+  const board = fileBoard(next);
+  assert.deepEqual(board.tasks, []);
+  assert.deepEqual(board.categories.map(group => group.text), ["Inbox"]);
+  assert.equal(next, "# TODO\r\nKeep this note.\r\n\r\n\r\n### Reference\r\nKeep this paragraph and its heading.\r\n  <!--\r\n- [ ] Not a real task\r\n-->\r\n\r\n```md\r\n## Example\r\n- [ ] Sample only\r\n```\r\n");
+  assert.equal(patchTodo(next, { type: "clear-all" }), next);
+  assert.equal(patchTodo(null, { type: "clear-all" }), null);
+});
+
 test("tasks in comment blocks are not touched", () => {
   const source = "<!--\n## Hidden\n- [ ] Example\n-->\n- [ ] Visible\n";
   assert.deepEqual(fileBoard(source).tasks.map(task => task.text), ["Visible"]);

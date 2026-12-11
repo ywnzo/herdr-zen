@@ -6,6 +6,7 @@ const nameOf = title => title.replace(/[ \t]+#+[ \t]*$/, "").trim();
 const textOk = (value, limit) => typeof value === "string" && value.trim().length > 0
   && value.length <= limit && !/[\r\n\0]/.test(value);
 const endsLine = text => /[\r\n]$/.test(text);
+const detailLine = line => /^(?: {2,}|\t)\S/.test(line) && !/^ {0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|<!--)/.test(line);
 
 function scan(raw) {
   const source = raw ?? "# TODO\n\n";
@@ -47,11 +48,17 @@ function scan(raw) {
     }
     const match = checkbox.exec(line);
     if (!match) continue;
-    let last = i;
-    // Keep an immediately indented continuation with its task when moved.
-    while (last + 1 < rows.length && /^(?: {2,}|\t)\S/.test(rows[last + 1][1])) last++;
+    let last = i, next = i + 1;
+    // Leave neighboring Markdown blocks alone; only consume blank lines that
+    // lead into another indented part of this task.
+    while (next < rows.length) {
+      if (detailLine(rows[next][1])) last = next;
+      else if (rows[next][1].trim()) break;
+      next++;
+    }
     const finish = rows[last].index + rows[last][0].length;
-    const task = { id: `t-${row.index}`, text: match[4], done: match[2] !== " ", category: current.id,
+    const details = rows.slice(i + 1, last + 1).map(row => row[1].trim() ? row[1].replace(/^(?: {2}|\t)/, "") : "");
+    const task = { id: `t-${row.index}`, text: match[4], details, done: match[2] !== " ", category: current.id,
       start: row.index, bodyEnd: row.index + line.length, end: finish,
       prefix: match[1], mark: match[2], suffix: match[3] };
     tasks.push(task);
@@ -66,7 +73,7 @@ export function fileBoard(raw, isCollapsed = () => false) {
   const doc = scan(raw);
   return { version: 1,
     categories: doc.sections.map(({ id, text }) => ({ id, text, collapsed: isCollapsed(text) })),
-    tasks: doc.tasks.map(({ id, text, category, done }) => ({ id, text, category, done })),
+    tasks: doc.tasks.map(({ id, text, details, category, done }) => ({ id, text, details, category, done })),
   };
 }
 
@@ -76,10 +83,34 @@ function insert(doc, at, block) {
 }
 
 function replace(source, edits) {
+  const chunks = [];
+  let end = source.length;
   for (const [from, to, text] of edits.sort((a, b) => b[0] - a[0] || b[1] - a[1])) {
-    source = source.slice(0, from) + text + source.slice(to);
+    chunks.push(source.slice(to, end), text);
+    end = from;
   }
-  return source;
+  chunks.push(source.slice(0, end));
+  return chunks.reverse().join("");
+}
+
+function clearEdits(doc) {
+  const edits = doc.tasks.map(task => [task.start, task.end, ""]);
+  const sections = doc.sections.filter(section => section.heading).sort((a, b) => a.heading[0] - b.heading[0]);
+  sections.forEach((section, index) => {
+    const [start, bodyStart] = section.heading;
+    const end = sections[index + 1]?.heading[0] ?? doc.source.length;
+    let cursor = bodyStart;
+    const prose = section.tasks.some(task => {
+      if (task.start < bodyStart) return false;
+      const hasText = Boolean(doc.source.slice(cursor, task.start).trim());
+      cursor = task.end;
+      return hasText;
+    }) || Boolean(doc.source.slice(cursor, end).trim());
+    // Demote headings that still label notes so they stop being categories
+    // without making the surviving prose lose its heading.
+    edits.push([start, bodyStart, prose ? doc.source.slice(start, bodyStart).replace("##", "###") : ""]);
+  });
+  return edits;
 }
 
 export function patchTodo(raw, action) {
@@ -95,6 +126,8 @@ export function patchTodo(raw, action) {
   const append = (section, block) => insert(doc, section.at, block);
   let edits;
   switch (type) {
+    case "clear-all":
+      return raw == null ? null : replace(source, clearEdits(doc));
     case "toggle-task": {
       if (!task) return null;
       const pos = task.start + task.prefix.length;

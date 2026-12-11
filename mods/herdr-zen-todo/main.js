@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, exec, focused, nextCommand, panes, props, readTextFile, run, spaces, theme, window, writeTextFile } from "herdr";
+import { checking, exec, focused, nextCommand, notify, panes, props, readTextFile, run, spaces, theme, window, writeTextFile } from "herdr";
 import { emptyBoard, groups, INBOX, MAX_CATEGORY, MAX_TASK, readBoard } from "./model.js";
 import { fileBoard, importTodo, patchTodo } from "./markdown.js";
 import { TodoFile, todoPath } from "./file-session.js";
@@ -193,16 +193,20 @@ export default class ZenTodo extends View {
 
   taskRow(task, t, snapshot) {
     const edit = (_event, cx) => this.begin({ type: "edit-task", id: task.id, category: task.category }, cx, task.text, snapshot);
-    return h_flex().id(`todo-task-${task.id}`).min_w(0).min_h(32).flex_none().items_center().gap(3)
+    const wrap = value => div().min_w(0).w_full().whitespace_normal().child(value);
+    return h_flex().id(`todo-task-${task.id}`).min_w(0).min_h(32).flex_none().items_start().gap(3)
       .child(button(`todo-check-${task.id}`, `${task.done ? "Reopen" : "Complete"}: ${task.text}`,
         (_event, cx) => this.apply({ type: "toggle-task", id: task.id }, cx, snapshot), t)
-        .disabled(!this.file?.write).size(27).px(0).justify_center().flex_none().selected(task.done)
+        .disabled(!this.file?.write).size(27).mt(2).px(0).justify_center().flex_none().selected(task.done)
         .child(div().size(14).flex_none().rounded(3).border_1().border_color(task.done ? t.accent : t.muted)
           .flex().items_center().justify_center()
           .when(task.done, el => el.child(glyph("check", 11, t.accent)))))
-      .child(button(`todo-edit-${task.id}`, `Edit task: ${task.text}`, edit, t).disabled(!this.file?.write).flex_1().justify_start().px(4)
-        .tooltip(task.text).text_size(13).text_color(task.done ? t.muted : t.foreground)
-        .child(line(task.text).when(task.done, el => el.line_through())));
+      .child(button(`todo-edit-${task.id}`, `Edit task: ${task.text}`, edit, t).disabled(!this.file?.write)
+        .flex_1().min_w(0).h_auto().min_h(32).justify_start().items_start().px(4).py(7)
+        .text_size(13).text_color(task.done ? t.muted : t.foreground)
+        .child(v_flex().w_full().min_w(0).gap(1)
+          .child(wrap(task.text).line_height("18px").when(task.done, el => el.line_through()))
+          .children(task.details.map(note => note ? wrap(note).text_size(12).line_height("16px").text_color(t.muted) : div().h(7)))));
   }
 
   groupRow(group, t, snapshot) {
@@ -223,6 +227,41 @@ export default class ZenTodo extends View {
       .when(!collapsed, el => el.children(tasks.map(task => this.taskRow(task, t, snapshot))));
   }
 
+  boardActions(board, snapshot, t) {
+    const folders = board.categories.length - 1;
+    const tasks = board.tasks.length;
+    const canClear = Boolean(this.file?.write) && Boolean(tasks || folders);
+    const request = this.clearRequest;
+    return v_flex().gap(4).flex_none()
+      .child(h_flex().items_center().gap(3).flex_none()
+        .child(button("todo-copy-markdown", "Copy Markdown", (_event, cx) => {
+          if (typeof snapshot !== "string") return;
+          cx.write_to_clipboard(snapshot);
+          notify({ title: "Copied TODO.md", timeout: 1700 });
+        }, t).disabled(typeof snapshot !== "string").tooltip("Copy the full TODO.md to the clipboard").child(line("Copy Markdown")))
+        .when(Boolean(this.file?.write), el => el.child(button("todo-clear-all", "Clear all tasks and categories", (_event, cx) => {
+          if (!canClear) return;
+          this.clearRequest = { snapshot, tasks, folders };
+          cx.notify();
+        }, t).disabled(!canClear || Boolean(request)).tooltip("Clear all tasks and categories").child(line("Clear all")))))
+      .when(Boolean(request), el => el.child(v_flex().gap(4).p(7).bg(t.surface)
+        .child(div().text_size(12).whitespace_normal().child(`Remove ${request.tasks} ${request.tasks === 1 ? "task" : "tasks"} and ${request.folders} ${request.folders === 1 ? "category" : "categories"} from TODO.md? Other Markdown stays.`))
+        .child(h_flex().items_center().gap(5)
+          .child(button("todo-clear-cancel", "Cancel clear all", (_event, cx) => {
+            this.clearRequest = null;
+            cx.notify();
+          }, t).child("Cancel"))
+          .child(button("todo-clear-confirm", "Confirm clear all", (_event, cx) => {
+            this.clearRequest = null;
+            this.apply({ type: "clear-all" }, cx, request.snapshot, cx => {
+              this.folded.clear();
+              this.memo = null;
+              this.begin(addForm(INBOX), cx);
+            });
+            cx.notify();
+          }, t).text_color(t.blocked).child("Clear all")))));
+  }
+
   render(cx) {
     const t = theme();
     const project = this.project();
@@ -238,8 +277,15 @@ export default class ZenTodo extends View {
             : "Loading TODO.md…";
     const root = v_flex().id(MOD).size_full().min_w(0).min_h(0).items_center().bg(t.background).text_color(t.foreground)
       .on_key_down((event, cx) => {
-        if (event.key !== "escape" || (!this.picking && this.form.type === "add-task")) return;
-        this.begin(addForm(INBOX), cx);
+        if (event.key === "tab") {
+          if (event.modifiers.shift) globalThis.window.focus_prev();
+          else globalThis.window.focus_next();
+        } else if (event.key === "escape" && this.clearRequest) {
+          this.clearRequest = null;
+          cx.notify();
+        } else if (event.key === "escape" && (this.picking || this.form.type !== "add-task")) {
+          this.begin(addForm(INBOX), cx);
+        } else return;
         cx.stop_propagation();
       });
     return root.child(v_flex().w_full().max_w(640).h_full().min_h(0).px(14).pt(10).gap(9)
@@ -251,6 +297,7 @@ export default class ZenTodo extends View {
         .child(svg(`mods/${MOD}/garden.svg`).w(113).h(50).flex_initial().text_color(t.accent)))
       .when(!board, el => el.child(div().text_size(13).text_color(t.muted).child(status)))
       .when(Boolean(board), el => el
+        .child(this.boardActions(board, snapshot, t))
         .when(!writable, panel => panel.child(div().text_size(12).text_color(t.muted).child("Remote TODO.md · edit it in the project terminal.")))
         .when(Boolean(canImport), panel => panel.child(button("todo-import", "Import local tasks", (_event, cx) => {
           this.write(snapshot, raw => importTodo(raw, this.legacy), cx);
