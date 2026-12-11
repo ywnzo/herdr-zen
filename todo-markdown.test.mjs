@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileBoard, patchTodo, importTodo } from "./mods/herdr-zen-todo/markdown.js";
+import { clipboardImport, fileBoard, patchTodo, importTodo } from "./mods/herdr-zen-todo/markdown.js";
 import { emptyBoard, INBOX } from "./mods/herdr-zen-todo/model.js";
 import { TodoFile, todoPath } from "./mods/herdr-zen-todo/file-session.js";
 
@@ -70,6 +70,33 @@ test("clear all removes the checklist and categories but keeps unrelated content
   assert.equal(next, "# TODO\r\nKeep this note.\r\n\r\n\r\n### Reference\r\nKeep this paragraph and its heading.\r\n  <!--\r\n- [ ] Not a real task\r\n-->\r\n\r\n```md\r\n## Example\r\n- [ ] Sample only\r\n```\r\n");
   assert.equal(patchTodo(next, { type: "clear-all" }), next);
   assert.equal(patchTodo(null, { type: "clear-all" }), null);
+});
+
+test("clipboard import keeps both documents intact and puts imported loose tasks in Inbox", () => {
+  const target = "# Destination\n\n## Work\n- [ ] Existing\n";
+  const copied = "# Notes\r\n\r\n- [x] Completed\r\n  Context stays.\r\n\r\n## Ideas\r\n- [ ] New idea\r\n";
+  const plan = clipboardImport(target, copied);
+  assert.equal(plan.status, "ready");
+  assert.ok(plan.text.startsWith(target));
+  assert.ok(plan.text.endsWith(copied));
+  const board = fileBoard(plan.text);
+  assert.deepEqual(board.categories.map(group => group.text), ["Inbox", "Work", "Ideas"]);
+  assert.deepEqual(board.tasks.map(task => [task.text, task.category === INBOX, task.done]), [
+    ["Existing", false, false], ["Completed", true, true], ["New idea", false, false],
+  ]);
+  assert.equal(clipboardImport(null, copied).text, copied);
+  assert.equal(clipboardImport(plan.text, copied).status, "duplicate");
+});
+
+test("clipboard import refuses empty, malformed, and oversized text before writing", () => {
+  assert.equal(clipboardImport(null, " \r\n").status, "empty");
+  assert.equal(clipboardImport(null, "```md\n- [ ] example").status, "unclosed");
+  assert.equal(clipboardImport("<!-- existing comment", "- [ ] New").status, "unclosed");
+  assert.equal(clipboardImport(null, "x\0y").status, "invalid");
+  const header = "---\ntitle: Source\n---\n- [ ] New\n";
+  assert.equal(clipboardImport(null, header).text, header);
+  assert.equal(clipboardImport("# Destination\n", header).status, "front-matter");
+  assert.equal(clipboardImport("x".repeat(249_995), "- [ ] New").status, "too-large");
 });
 
 test("tasks in comment blocks are not touched", () => {

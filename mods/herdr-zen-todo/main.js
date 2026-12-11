@@ -2,12 +2,20 @@ import { View, div, svg } from "gpui-kit";
 import { Button, Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, focused, nextCommand, notify, panes, props, readTextFile, run, spaces, theme, window, writeTextFile } from "herdr";
 import { emptyBoard, groups, INBOX, MAX_CATEGORY, MAX_TASK, readBoard } from "./model.js";
-import { fileBoard, importTodo, patchTodo } from "./markdown.js";
-import { TodoFile, todoPath } from "./file-session.js";
+import { clipboardImport, fileBoard, importTodo, patchTodo } from "./markdown.js";
+import { TODO_FILE_LIMIT, TodoFile, todoPath } from "./file-session.js";
 
 const MOD = "herdr-zen-todo";
 const KEY = "zen-todo-board-v1";
 const ICONS = "mods/workspace-chrome";
+const IMPORT_ERRORS = {
+  empty: "There’s no Markdown text on the clipboard.",
+  invalid: "The clipboard doesn’t contain readable Markdown text.",
+  unclosed: "Close any open code fences or comments before importing.",
+  "front-matter": "Paste without the YAML header, or import into an empty TODO.md.",
+  duplicate: "This Markdown is already in TODO.md.",
+  "too-large": "That import would make TODO.md too large for this pane.",
+};
 const line = value => div().min_w(0).truncate().child(value);
 const glyph = (name, size, tone) => svg(`${ICONS}/${name}.svg`).size(size).flex_none().text_color(tone);
 const addForm = category => ({ type: "add-task", category });
@@ -84,7 +92,7 @@ export default class ZenTodo extends View {
 
   board() {
     if (checking()) return emptyBoard();
-    if (this.file?.state !== "ready" || this.file.raw?.length > 250_000) return null;
+    if (this.file?.state !== "ready" || this.file.raw?.length > TODO_FILE_LIMIT) return null;
     if (!this.memo || this.memo.raw !== this.file.raw) {
       this.memo = { raw: this.file.raw, board: fileBoard(this.file.raw, name => this.folded.has(name)) };
     }
@@ -103,7 +111,8 @@ export default class ZenTodo extends View {
         } else {
           this.error = result === "conflict" ? "TODO.md changed. Reopen the item to edit the latest version."
             : result === "invalid" ? "No change saved. Check the name or task."
-              : "Couldn’t write TODO.md on this computer.";
+              : result === "too-large" ? "TODO.md is too large for this pane."
+                : "Couldn’t write TODO.md on this computer.";
         }
       } finally { this.writing = false; cx.notify(); }
     });
@@ -227,6 +236,38 @@ export default class ZenTodo extends View {
       .when(!collapsed, el => el.children(tasks.map(task => this.taskRow(task, t, snapshot))));
   }
 
+  previewImport(snapshot, incoming, cx) {
+    this.clearRequest = null;
+    const plan = clipboardImport(snapshot, incoming);
+    this.importRequest = plan.status === "ready" ? { snapshot, incoming, plan } : null;
+    this.error = IMPORT_ERRORS[plan.status] ?? null;
+    cx.notify();
+  }
+
+  importPreview(request, snapshot, t) {
+    const { incoming, plan } = request;
+    const firstLines = incoming.trimStart().split(/\r\n|\n|\r/, 4).slice(0, 3);
+    const stale = snapshot !== request.snapshot;
+    const summary = `${plan.tasks} ${plan.tasks === 1 ? "task" : "tasks"}, ${plan.categories} ${plan.categories === 1 ? "category" : "categories"}`;
+    return v_flex().gap(4).p(7).bg(t.surface)
+      .child(div().text_size(12).whitespace_normal().child(stale ? "TODO.md changed. Review the import again."
+        : `Add ${summary} and any accompanying notes to this project’s TODO.md?`))
+      .child(v_flex().gap(1).pb(2).children(firstLines.map(text => line(text).text_size(12).text_color(t.muted))))
+      .child(h_flex().items_center().gap(5)
+        .child(button("todo-import-cancel", "Cancel Markdown import", (_event, cx) => {
+          this.importRequest = null;
+          cx.notify();
+        }, t).child("Cancel"))
+        .child(button("todo-import-confirm", stale ? "Review import again" : "Append clipboard Markdown", (_event, cx) => {
+          if (stale) return this.previewImport(snapshot, incoming, cx);
+          this.write(request.snapshot, () => plan.text, cx, () => {
+            this.importRequest = null;
+            if (this.form.expected === request.snapshot) this.form.expected = this.file.raw;
+            notify({ title: "Imported into TODO.md", timeout: 1700 });
+          });
+        }, t).text_color(t.accent).child(stale ? "Review again" : "Import Markdown")));
+  }
+
   boardActions(board, snapshot, t) {
     const folders = board.categories.length - 1;
     const tasks = board.tasks.length;
@@ -239,11 +280,16 @@ export default class ZenTodo extends View {
           cx.write_to_clipboard(snapshot);
           notify({ title: "Copied TODO.md", timeout: 1700 });
         }, t).disabled(typeof snapshot !== "string").tooltip("Copy the full TODO.md to the clipboard").child(line("Copy Markdown")))
+        .when(Boolean(this.file?.write), el => el.child(button("todo-paste-markdown", "Import Markdown", (_event, cx) => {
+          this.previewImport(snapshot, cx.read_from_clipboard(), cx);
+        }, t).tooltip("Preview Markdown from the clipboard before importing").child(line("Import Markdown"))))
         .when(Boolean(this.file?.write), el => el.child(button("todo-clear-all", "Clear all tasks and categories", (_event, cx) => {
           if (!canClear) return;
+          this.importRequest = null;
           this.clearRequest = { snapshot, tasks, folders };
           cx.notify();
         }, t).disabled(!canClear || Boolean(request)).tooltip("Clear all tasks and categories").child(line("Clear all")))))
+      .when(Boolean(this.importRequest), el => el.child(this.importPreview(this.importRequest, snapshot, t)))
       .when(Boolean(request), el => el.child(v_flex().gap(4).p(7).bg(t.surface)
         .child(div().text_size(12).whitespace_normal().child(`Remove ${request.tasks} ${request.tasks === 1 ? "task" : "tasks"} and ${request.folders} ${request.folders === 1 ? "category" : "categories"} from TODO.md? Other Markdown stays.`))
         .child(h_flex().items_center().gap(5)
@@ -273,15 +319,16 @@ export default class ZenTodo extends View {
     const status = !project ? "Open Zen: Todo from the owning project on this computer."
       : this.pathUnavailable ? "This project has no usable folder for TODO.md."
         : this.file?.state === "unavailable" ? "Couldn’t read TODO.md."
-          : snapshot?.length > 250_000 ? "TODO.md is too large to show in this pane."
+          : snapshot?.length > TODO_FILE_LIMIT ? "TODO.md is too large to show in this pane."
             : "Loading TODO.md…";
     const root = v_flex().id(MOD).size_full().min_w(0).min_h(0).items_center().bg(t.background).text_color(t.foreground)
       .on_key_down((event, cx) => {
         if (event.key === "tab") {
           if (event.modifiers.shift) globalThis.window.focus_prev();
           else globalThis.window.focus_next();
-        } else if (event.key === "escape" && this.clearRequest) {
+        } else if (event.key === "escape" && (this.clearRequest || this.importRequest)) {
           this.clearRequest = null;
+          this.importRequest = null;
           cx.notify();
         } else if (event.key === "escape" && (this.picking || this.form.type !== "add-task")) {
           this.begin(addForm(INBOX), cx);

@@ -1,4 +1,5 @@
 import { INBOX, MAX_CATEGORY, MAX_TASK } from "./model.js";
+import { TODO_FILE_LIMIT } from "./file-session.js";
 
 const heading = /^ {0,3}##[ \t]+(.+?)\s*$/;
 const checkbox = /^([-+*][ \t]+\[)([ xX])(\][ \t]+)(\S.*)$/;
@@ -14,7 +15,7 @@ function scan(raw) {
   const rows = [...source.matchAll(/([^\r\n]*)(\r\n|\n|\r|$)/g)].filter(row => row[0]);
   const inbox = { id: INBOX, text: "Inbox", at: 0, heading: null, tasks: [] };
   const sections = [inbox];
-  let current = inbox, fence = null, comment = false, titleSeen = false;
+  let current = inbox, fence = null, comment = false;
   const tasks = [];
   const frontEnd = rows[0]?.[1] === "---" ? rows.findIndex((row, i) => i > 0 && /^(?:---|\.\.\.)$/.test(row[1])) : -1;
   if (frontEnd >= 0) inbox.at = rows[frontEnd].index + rows[frontEnd][0].length;
@@ -30,9 +31,10 @@ function scan(raw) {
       continue;
     }
     if (marker) { fence = marker[1]; continue; }
-    if (!titleSeen && current === inbox && !tasks.length && /^ {0,3}#[ \t]+/.test(line)) {
+    if (/^ {0,3}#[ \t]+/.test(line)) {
+      current = inbox;
       current.at = end;
-      titleSeen = true;
+      continue;
     }
     const h = heading.exec(line);
     if (h && nameOf(h[1])) {
@@ -66,7 +68,7 @@ function scan(raw) {
     current.at = finish;
     i = last;
   }
-  return { source, eol, sections, tasks, blockedEnd: Boolean(fence || comment) };
+  return { source, eol, sections, tasks, frontMatter: frontEnd >= 0, blockedEnd: Boolean(fence || comment) };
 }
 
 export function fileBoard(raw, isCollapsed = () => false) {
@@ -174,6 +176,21 @@ export function patchTodo(raw, action) {
     default: return null;
   }
   return replace(source, edits);
+}
+
+export function clipboardImport(raw, incoming) {
+  if (typeof incoming !== "string" || !incoming.trim()) return { status: "empty" };
+  if (incoming.includes("\0")) return { status: "invalid" };
+  if ((raw?.length ?? 0) + incoming.length > TODO_FILE_LIMIT) return { status: "too-large" };
+  const copied = scan(incoming);
+  const target = raw ? scan(raw) : null;
+  if (copied.blockedEnd || target?.blockedEnd) return { status: "unclosed" };
+  if (target && copied.frontMatter) return { status: "front-matter" };
+  const boundary = target ? `${target.eol}# Imported TODO${target.eol}${target.eol}` : "";
+  if (raw === incoming || (target && raw.endsWith(boundary + incoming))) return { status: "duplicate" };
+  const text = target ? raw + (endsLine(raw) ? "" : target.eol) + boundary + incoming : incoming;
+  if (text.length > TODO_FILE_LIMIT) return { status: "too-large" };
+  return { status: "ready", text, tasks: copied.tasks.length, categories: copied.sections.length - 1 };
 }
 
 export function importTodo(raw, board) {

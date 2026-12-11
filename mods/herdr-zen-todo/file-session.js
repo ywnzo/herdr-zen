@@ -1,3 +1,5 @@
+export const TODO_FILE_LIMIT = 250_000;
+
 // Reads can overlap a save or a newer refresh. Only the newest operation may
 // publish a snapshot. Mutations use the exact bytes seen by the UI as CAS input.
 export class TodoFile {
@@ -26,9 +28,10 @@ export class TodoFile {
   async save(expected, transform) {
     if (!this.write || this.state !== "ready" || this.saving) return "unavailable";
     if (this.raw !== expected) return "conflict";
-    if (typeof expected === "string" && expected.length > 250_000) return "too-large";
+    if (typeof expected === "string" && expected.length > TODO_FILE_LIMIT) return "too-large";
     const next = transform(expected);
     if (next === null) return "invalid";
+    if (next.length > TODO_FILE_LIMIT) return "too-large";
     if (next === expected) return "saved";
     this.saving = true;
     this.revision++;
