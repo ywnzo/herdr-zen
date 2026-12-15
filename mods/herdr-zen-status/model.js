@@ -48,6 +48,15 @@ export function gitCounts(output) {
   return counts;
 }
 
+export function quotaChips(snapshot, enabled, now) {
+  const selected = Array.isArray(enabled) ? enabled : ["codex", "claude"];
+  return Object.entries(PROVIDERS).flatMap(([provider, name]) => {
+    if (!selected.includes(provider)) return [];
+    const primary = quotaDetails({ [provider]: snapshot?.[provider] }, now)[0]?.windows[0];
+    return primary ? [{ provider, name, ...primary }] : [];
+  });
+}
+
 export function quotaDetails(snapshot, now) {
   return Object.entries(PROVIDERS).flatMap(([provider, name]) => {
     const record = snapshot?.[provider];

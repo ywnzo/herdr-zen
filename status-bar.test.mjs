@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { branchFor, folderLabel, gitCounts, modelFromRows, quotaDetails } from "./mods/herdr-zen-status/model.js";
+import { branchFor, folderLabel, gitCounts, modelFromRows, quotaChips, quotaDetails } from "./mods/herdr-zen-status/model.js";
 
 const layout = name => JSON.parse(readFileSync(new URL(`layouts/${name}.json`, import.meta.url)));
 const blocks = node => [node, ...(node.children ?? []).flatMap(blocks)];
@@ -10,12 +10,8 @@ test("Sidebar and Focus each show a single Zen status bar; Zen Mode keeps its se
   for (const [name, height] of [["herdr-zen", 32], ["herdr-zen-focus", 24]]) {
     const nodes = blocks(layout(name));
     const bars = nodes.filter(node => node.content?.mod === "herdr-zen-status");
-    assert.equal(bars.length, 1);
-    const footer = nodes.find(node => node.children?.includes(bars[0]));
-    assert.deepEqual([footer.type, footer.size.px, footer.background], ["row", height, "popover"]);
-    assert.deepEqual(footer.children.map(node => node.content?.mod), ["herdr-zen-status", "usage-bar"]);
-    assert.ok(footer.children[1].size.px > 0);
-    assert.equal(nodes.filter(node => node.content?.mod === "usage-bar").length, 1);
+    assert.deepEqual(bars.map(node => [node.size.px, node.background]), [[height, "popover"]]);
+    assert.deepEqual(nodes.filter(node => node.content?.mod === "usage-bar").map(node => node.size.px), [0]);
     assert.ok(!nodes.some(node => node.content?.mod === "session-bar"));
   }
   assert.ok(!blocks(layout("herdr-zen-mode")).some(node => node.content?.mod === "herdr-zen-status"));
@@ -58,4 +54,17 @@ test("quota details accept only fresh normalized readings and never return provi
     { name: "Cursor", state: "unavailable", windows: [] },
   ]);
   assert.deepEqual(quotaDetails(undefined, now), []);
+});
+
+test("bottom bar shows one compact reading per enabled provider, with no placeholder gaps", () => {
+  const now = 1_800_000_000_000;
+  const snapshot = {
+    codex: { provider: "codex", updated: now / 1000, windows: [{ label: "7d", used: 2 }, { label: "5h", used: 8 }] },
+    claude: { provider: "claude", error: "Unavailable" },
+    cursor: { provider: "cursor", updated: now / 1000, windows: [{ label: "Current", used: 9 }] },
+  };
+  assert.deepEqual(quotaChips(snapshot, undefined, now), [{ provider: "codex", name: "Codex", label: "7d", left: 98, reset: null }]);
+  assert.deepEqual(quotaChips(snapshot, ["cursor"], now).map(chip => chip.provider), ["cursor"]);
+  assert.deepEqual(quotaChips(snapshot, [], now), []);
+  assert.deepEqual(quotaChips(snapshot, undefined, now + 600_000), []);
 });

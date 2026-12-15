@@ -1,11 +1,12 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, exec, focused, home, nextCommand, notify, openOverlay, panes, props, shared, spaces, terminalRows, theme, window } from "herdr";
-import { branchFor, folderLabel, gitCounts, modelFromRows, quotaDetails } from "./model.js";
+import { branchFor, folderLabel, gitCounts, modelFromRows, quotaChips, quotaDetails } from "./model.js";
 
 const MOD = "herdr-zen-status";
 const ROW_COUNT = 14;
 const QUOTA_SNAPSHOT = "usage-bar.snapshot";
+const QUOTA_PROVIDERS = "usage-bar.providers";
 const icons = "mods/workspace-chrome";
 const glyph = (name, size, color) => svg(`${icons}/${name}.svg`).size(size).flex_none().text_color(color);
 const text = value => div().min_w(0).truncate().child(value);
@@ -136,6 +137,18 @@ export default class ZenStatus extends View {
           })))));
   }
 
+  renderQuota(chip, now, t) {
+    const { provider, name, label, left, reset } = chip;
+    const caption = [`${name} · ${label}: ${left}% left`, resetLabel(reset, now)].filter(Boolean).join(" · ");
+    return Button.new(`zen-quota-${provider}`).h_flex().h(21).px(6).gap(4).items_center().rounded(4).tab_stop(true)
+      .accessibility_label(caption).tooltip(caption)
+      .hover(el => el.bg(t.hover)).focus(el => el.bg(t.selected))
+      .on_click(() => openOverlay({ mod: "usage-bar", props: { provider }, kind: "popup", width: 480,
+        height: provider === "claude" ? 380 : 450 }))
+      .child(div().child(name))
+      .child(div().text_color(left <= 10 ? t.blocked : t.foreground).child(`${left}%`));
+  }
+
   render() {
     const t = theme();
     if (this.detail) return this.renderDetails(t);
@@ -143,7 +156,9 @@ export default class ZenStatus extends View {
     const key = view.agent && view.terminal ? JSON.stringify([view.terminal, view.agent]) : null;
     if (key !== this.modelKey) this.updateModel(view);
     const model = this.model;
-    return h_flex().id(MOD).size_full().min_w(0).items_center().px(10).gap(6)
+    const now = Date.now();
+    const quotas = quotaChips(shared(QUOTA_SNAPSHOT), shared(QUOTA_PROVIDERS), now);
+    return h_flex().id(MOD).size_full().min_w(0).items_center().px(10).gap(3)
       .bg(t.popover).text_size(12).text_color(t.muted)
       .child(h_flex().flex_1().min_w(0).items_center().gap(6).overflow_hidden()
         .when(Boolean(view.folder), el => el.child(label("folder", view.folder, t.foreground, t).tooltip(view.cwd)))
@@ -165,6 +180,8 @@ export default class ZenStatus extends View {
       .child(Button.new("zen-status-open").h_flex().h(21).px(6).flex_none().items_center().rounded(4).tab_stop(true)
         .accessibility_label("Status details").tooltip("Working tree and quotas")
         .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
-        .on_click(event => this.openDetails(event?.position)).child("Details"));
+        .on_click(event => this.openDetails(event?.position)).child("Details"))
+      .when(quotas.length > 0, el => el.child(h_flex().min_w(0).flex_initial().items_center().overflow_x_scroll()
+        .children(quotas.map(chip => this.renderQuota(chip, now, t)))));
   }
 }
