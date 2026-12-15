@@ -311,25 +311,32 @@
           "resizable": false
         },
         {
-          "id": "usage-bar",
-          "type": "block",
-          "content": {
-            "mod": "usage-bar"
-          },
-          "size": {
-            "px": 0
-          }
-        },
-        {
           "id": "session-bar",
-          "type": "block",
+          "type": "row",
           "background": "popover",
-          "content": {
-            "mod": "herdr-zen-status"
-          },
           "size": {
             "px": 32
-          }
+          },
+          "resizable": false,
+          "children": [
+            {
+              "id": "zen-status",
+              "type": "block",
+              "content": {
+                "mod": "herdr-zen-status"
+              }
+            },
+            {
+              "id": "usage-bar",
+              "type": "block",
+              "content": {
+                "mod": "usage-bar"
+              },
+              "size": {
+                "px": 224
+              }
+            }
+          ]
         },
         {
           "id": "work-bottom",

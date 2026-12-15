@@ -10,9 +10,13 @@ test("Sidebar and Focus each show a single Zen status bar; Zen Mode keeps its se
   for (const [name, height] of [["herdr-zen", 32], ["herdr-zen-focus", 24]]) {
     const nodes = blocks(layout(name));
     const bars = nodes.filter(node => node.content?.mod === "herdr-zen-status");
-    assert.deepEqual(bars.map(node => [node.size.px, node.background]), [[height, "popover"]]);
+    assert.equal(bars.length, 1);
+    const footer = nodes.find(node => node.children?.includes(bars[0]));
+    assert.deepEqual([footer.type, footer.size.px, footer.background], ["row", height, "popover"]);
+    assert.deepEqual(footer.children.map(node => node.content?.mod), ["herdr-zen-status", "usage-bar"]);
+    assert.ok(footer.children[1].size.px > 0);
+    assert.equal(nodes.filter(node => node.content?.mod === "usage-bar").length, 1);
     assert.ok(!nodes.some(node => node.content?.mod === "session-bar"));
-    assert.equal(nodes.find(node => node.content?.mod === "usage-bar")?.size.px, 0);
   }
   assert.ok(!blocks(layout("herdr-zen-mode")).some(node => node.content?.mod === "herdr-zen-status"));
 });
