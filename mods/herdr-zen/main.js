@@ -19,6 +19,7 @@ import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 import { FolderSync } from "./folder-sync.js";
+import { SessionMemory } from "./session-memory.js";
 
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
@@ -124,6 +125,7 @@ export default class ZenSidebar extends View {
       return;
     }
     if (props()?.attention || checking()) return;
+    this.memory = new SessionMemory(cx);
     this.folderSync = new FolderSync();
     cx.timer.after(100, context => this.folderSync.fetch(context));
     cx.timer.every(3500, context => this.folderSync.fetch(context));
@@ -149,6 +151,9 @@ export default class ZenSidebar extends View {
           if (project) this.editProject(project);
           continue;
         }
+        if (command.startsWith("close-agent-project:")) this.memory.closeProject(command.slice("close-agent-project:".length), context);
+        if (command === "reopen-project") this.memory.picker(context);
+        if (command.startsWith("reopen-agent:")) this.memory.reopen(command, context);
         if (command === "next-attention") nextAttention();
         if (command === "quick-switcher") this.openSwitcher();
         if (command === "todo" || command === "toggle-todo") this.openTodo(command === "toggle-todo");
@@ -282,6 +287,8 @@ export default class ZenSidebar extends View {
       workspace?.close();
       run(command, args);
     };
+    if (menu.kind === "reopen") return menu.entries.map(({ title, key }) =>
+      [title, () => leave(`${MOD}.reopen-agent:${key}`)]);
     if (menu.kind === "session") {
       const session = sessions.find(agent => agent.address === menu.id);
       if (!session) return [];
@@ -322,11 +329,12 @@ export default class ZenSidebar extends View {
         ...(index >= 0 && index < count - 1 ? [["Move down", cx => move(1, cx)]] : []),
         ...(!workspace && sessions.some(agent => agent.space === space.id && agent.status === "idle" && !agent.focused)
           ? [[showIdle(space.id) ? "Hide idle sessions" : "Show idle sessions", () => toggleIdle(space.id)]] : []),
-        ["Close project…", () => leave("space.close", { id: space.id }), "danger"],
+        ["Close project…", () => leave(`${MOD}.close-agent-project:${space.id}`), "danger"],
       ];
     }
     if (workspace) return [
       ["New project", () => leave("space.new")],
+      ["Reopen agent project…", () => leave(`${MOD}.reopen-project`)],
       ["New chat…", () => leave("mod.open", { name: "herdr-zen-chat" })],
       ["New folder…", cx => edit({ kind: "newFolder" }, cx)],
       ["Previous session", () => leave("herdr-zen.previous-session")],
@@ -341,6 +349,7 @@ export default class ZenSidebar extends View {
     ];
     const action = {
       "new-project": () => run("space.new"),
+      "reopen-project": () => run(`${MOD}.reopen-project`),
       "new-folder": () => openEditor({ kind: "newFolder" }),
       "undo-move": undoLastMove,
     };
@@ -358,6 +367,7 @@ export default class ZenSidebar extends View {
       items[index]?.[1](cx);
     };
     return v_flex().id("zen-context").track_focus(this.menuFocus).w_full().p(4).gap(1)
+      .when(menu.kind === "reopen", el => el.max_h(400).overflow_y_scrollbar())
       .bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
@@ -368,7 +378,7 @@ export default class ZenSidebar extends View {
         } else return;
         cx.stop_propagation();
       })
-      .children(items.map(([text, _run, section], index) => v_flex().gap(2)
+      .children(items.map(([text, _run, section], index) => v_flex().gap(2).flex_shrink_0()
         .when(Boolean(section && index), el => el.child(div().h(1).mx(5).my(2).bg(t.border)))
         .child(Button.new(`zen-context-${index}`).h_flex()
           .w_full().h(27).px(8).rounded(4).items_center().justify_start().text_size(12.5)

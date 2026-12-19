@@ -17,8 +17,8 @@ const agents = [
 ];
 
 test("the Sidebar background offers creation first and undo only when there’s a move to undo", () => {
-  assert.deepEqual(sidebarRootActions(false).map(action => action.id), ["new-project", "new-folder"]);
-  assert.deepEqual(sidebarRootActions(true).map(action => action.id), ["new-project", "new-folder", "undo-move"]);
+  assert.deepEqual(sidebarRootActions(false).map(action => action.id), ["new-project", "new-folder", "reopen-project"]);
+  assert.deepEqual(sidebarRootActions(true).map(action => action.id), ["new-project", "new-folder", "reopen-project", "undo-move"]);
 });
 
 test("prioritizes decisions, then finished work, without duplicating agents", () => {

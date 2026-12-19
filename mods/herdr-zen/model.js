@@ -4,6 +4,7 @@ export function sidebarRootActions(hasUndo) {
   return [
     { id: "new-project", label: "New project" },
     { id: "new-folder", label: "New folder…" },
+    { id: "reopen-project", label: "Reopen agent project…" },
     ...(hasUndo ? [{ id: "undo-move", label: "Undo project move", section: "history" }] : []),
   ];
 }
