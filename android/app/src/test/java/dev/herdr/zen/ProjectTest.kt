@@ -6,6 +6,34 @@ import org.junit.Test
 
 class ProjectTest {
     @Test
+    fun toolStatusUsesIndividualCalls() {
+        val m =
+            snapshot(
+                    JSONObject(
+                        """{"messages":[{"kind":"tools","text":"read, bash","states":["done","running"]}]}"""
+                    )
+                )
+                .messages
+                .single()
+        assertEquals(listOf("read", "bash"), m.calls)
+        assertEquals("2 tools · 1 running", m.summary)
+        assertEquals("2 tools · 1 failed", m.copy(states = listOf("done", "error")).summary)
+        assertEquals("2 tools · done", m.copy(states = listOf("done", "done")).summary)
+        assertEquals("2 tools called", m.copy(states = emptyList()).summary)
+    }
+
+    @Test
+    fun sessionNamesHideAddressesAndDisambiguateDuplicates() {
+        val a = Terminal("t8p", "t8p", "pi", "idle")
+        val b = a.copy(address = "t11", name = "Pi")
+        val c = a.copy(address = "t99", name = "Build")
+        val p = Project("sp", "Zen", "", listOf(a, b, c))
+        assertEquals("Pi 1", p.sessionName(a))
+        assertEquals("Pi 2", p.sessionName(b))
+        assertEquals("Pi · Build", p.sessionName(c))
+    }
+
+    @Test
     fun preferChatButRememberExplicitSelection() {
         val p =
             projects(

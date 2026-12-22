@@ -7,6 +7,7 @@ import test from "node:test";
 
 const source = new URL("history.py", import.meta.url);
 const msg = (kind, text) => ({ kind, text });
+const tools = (text, ...states) => ({ kind: "tools", text, states });
 const pi = (id, parentId, role, content) => ({ type: "message", id, parentId, message: { role, content } });
 const lines = rows => rows.map(row => JSON.stringify(row) + "\n").join("");
 const uuid = "01954321-1234-7890-affe-123456789abc";
@@ -54,7 +55,30 @@ test("Pi follows the active branch through invisible entries, groups calls and n
   const { messages, cursor, session } = call();
   assert.match(session, /^[a-f0-9]{24,64}$/);
   assert.equal(cursor, "");
-  assert.deepEqual(messages, [msg("user", "start"), msg("assistant", "plan"), msg("tools", "bash, read"), msg("assistant", text)]);
+  assert.deepEqual(messages, [msg("user", "start"), msg("assistant", "plan"), tools("bash, read", "unknown", "unknown"), msg("assistant", text)]);
+});
+
+test("Pi matches results by ID and only marks the latest unresolved call running while working", t => {
+  const tool = id => ({ type: "toolCall", id, name: "bash", arguments: { secret: true } });
+  const result = (id, parentId, toolCallId, isError) => ({ ...pi(id, parentId, "toolResult", []),
+    message: { role: "toolResult", toolCallId, isError, content: "private" } });
+  const { call, row } = fixture(t, "pi", [pi("a", null, "assistant", [tool("old")]),
+    pi("b", "a", "assistant", [tool("x"), tool("y")]), result("c", "b", "y", true),
+    result("d", "c", "x", false), pi("e", "d", "assistant", [tool("pending")])]);
+  assert.deepEqual(call().messages, [tools("bash, bash, bash, bash", "unknown", "done", "error", "unknown")]);
+  row.status.state = "working";
+  assert.deepEqual(call().messages, [tools("bash, bash, bash, bash", "unknown", "done", "error", "running")]);
+});
+
+test("Pi carries result evidence across a page boundary without exposing IDs", t => {
+  const { call, row } = fixture(t, "pi", [
+    pi("a", null, "assistant", [{ type: "toolCall", id: "private-id", name: "read" }, { type: "text", text: "🌱".repeat(41000) }]),
+    { ...pi("b", "a", "toolResult", []), message: { role: "toolResult", toolCallId: "private-id", isError: true } },
+  ]);
+  row.status.state = "working";
+  const page = call();
+  assert.ok(page.cursor && !page.cursor.includes("private-id"));
+  assert.deepEqual(call(page.cursor).messages[0], tools("read", "error"));
 });
 
 test("Pi keeps Markdown and branch links but not internal prompts, tool payloads or reply metadata", t => {
@@ -144,12 +168,26 @@ test("Codex legacy events, current completed items, response mirrors, calls and 
     event("thread_rolled_back", { num_turns: 1 }),
     response("message", { role: "user", content: [{ type: "input_text", text: "new" }] }),
     event("item_completed", { item: { type: "UserMessage", content: [{ type: "text", text: "new" }] } }),
-    response("function_call", { name: "exec_command", arguments: "private" }),
-    response("function_call_output", { output: "private" }), response("custom_tool_call", { name: "apply_patch", input: "private" }),
+    response("function_call", { call_id: "a", name: "exec_command", arguments: "private" }),
+    response("function_call_output", { call_id: "a", output: "private" }),
+    event("exec_command_end", { call_id: "a", exit_code: 1 }),
+    response("custom_tool_call", { call_id: "b", name: "apply_patch", input: "private" }),
+    response("custom_tool_call_output", { call_id: "b", output: "private" }),
     event("item_completed", { item: { type: "AgentMessage", content: [{ type: "Text", text: "done" }] } }),
   ]);
   assert.deepEqual(call().messages, [msg("user", "old"), msg("assistant", "answer"), msg("user", "new"),
-    msg("tools", "exec_command, apply_patch"), msg("assistant", "done")]);
+    tools("exec_command, apply_patch", "error", "done"), msg("assistant", "done")]);
+});
+
+test("Codex never pairs missing IDs or marks an older page running", t => {
+  const response = (type, fields) => ({ type: "response_item", payload: { type, ...fields } });
+  const { call, row } = fixture(t, "codex", [
+    response("function_call", { name: "exec_command", arguments: "private" }),
+    response("function_call_output", { output: "private" }),
+    ...Array.from({ length: 100 }, (_, i) => response("message", { role: "assistant", content: String(i) })),
+  ]);
+  row.status.state = "working";
+  assert.deepEqual(call(call().cursor).messages, [tools("exec_command", "unknown")]);
 });
 
 test("Codex filters controls in every representation before mirror matching and rollback", t => {
@@ -184,9 +222,13 @@ test("Claude requires foreground PID metadata, ignores sidechains and links thro
   writeFileSync(join(project, uuid + ".jsonl"), lines([
     turn("a", null, "user", "hello"),
     { type: "system", subtype: "compact_boundary", uuid: "compact", parentUuid: null, logicalParentUuid: "a" },
-    turn("b", "compact", "assistant", [{ type: "tool_use", name: "Read", input: { token: "private" } }]),
-    turn("c", "b", "user", [{ type: "tool_result", content: "private" }, { type: "text", text: "private" }]),
-    turn("cmd", "c", "user", "<local-command-stdout>private</local-command-stdout>"), turn("d", "cmd", "assistant", "done"),
+    turn("b", "compact", "assistant", [{ type: "tool_use", id: "x", name: "Read", input: { token: "private" } }]),
+    { ...turn("c", "b", "user", [{ type: "tool_result", tool_use_id: "x", is_error: true, content: "private" },
+      { type: "text", text: "private" }]), toolUseResult: { stderr: "private" } },
+    turn("cmd", "c", "user", "<local-command-stdout>private</local-command-stdout>"),
+    turn("d", "cmd", "assistant", [{ type: "server_tool_use", id: "search", name: "web_search" },
+      { type: "web_search_tool_result", tool_use_id: "search", content: [{ title: "private" }] },
+      { type: "text", text: "done" }]),
     { ...turn("e", "a", "assistant", "private"), isSidechain: true }, { type: "file-history-snapshot", messageId: "d" },
   ]));
   const setup = `
@@ -200,7 +242,7 @@ meta = Path.home() / '.claude/sessions' / (str(os.getpid()) + '.json')
 `;
   assert.deepEqual(call(null, setup).messages, []);
   const live = call(null, setup + `meta.write_text(json.dumps(dict(pid=os.getpid(), sessionId='${uuid}')))`);
-  assert.deepEqual(live.messages, [msg("user", "hello"), msg("tools", "Read"), msg("assistant", "done")]);
+  assert.deepEqual(live.messages, [msg("user", "hello"), tools("Read, web_search", "error", "done"), msg("assistant", "done")]);
 });
 
 test("chat host must own both the current chat record and session lock", t => {

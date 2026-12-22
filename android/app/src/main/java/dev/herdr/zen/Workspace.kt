@@ -145,7 +145,54 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun tick(relist: Boolean) {
         if (demo || connecting || busy) return
         connections.toMap().forEach { (machine, ssh) -> if (!ssh.connected) repair(machine, ssh) }
-        if (error == null && connections[target.machine]?.connected == true) refresh(relist)
+        if (error != null || connections[target.machine]?.connected != true) return
+        if (
+            !relist &&
+                terminal?.isAgent == true &&
+                !readingEarlier &&
+                data.session.isNotBlank() &&
+                (page == Page.Chat || page == Page.Projects)
+        ) {
+            if (gate.isLocked) return
+            val selected = target
+            viewModelScope.launch {
+                gate.withLock {
+                    if (selected != target || readingEarlier) return@withLock
+                    try {
+                        val reply = call(selected, selected.request("history"))
+                        val latest = snapshot(reply)
+                        if (selected != target || readingEarlier) return@withLock
+                        if (latest.session != data.session) {
+                            data = Snapshot()
+                            refresh(true)
+                            return@withLock
+                        }
+                        val state = reply.optString("state")
+                        if (state.isNotBlank() && state != terminal?.state) {
+                            machines[selected.machine] =
+                                machines[selected.machine].orEmpty().map { p ->
+                                    if (p.id != selected.project) p
+                                    else
+                                        p.copy(
+                                            terminals =
+                                                p.terminals.map {
+                                                    if (it.address == selected.terminal)
+                                                        it.copy(state = state)
+                                                    else it
+                                                }
+                                        )
+                                }
+                        }
+                        val next = data.copy(messages = latest.messages, cursor = latest.cursor)
+                        cache(selected, next)
+                        if (selected == target && !readingEarlier && next.session == data.session)
+                            data = data.copy(messages = next.messages, cursor = next.cursor)
+                    } catch (_: Exception) {
+                        if (selected == target) refresh(true)
+                    }
+                }
+            }
+        } else refresh(relist)
     }
 
     private fun repair(machine: String, old: Ssh) {
@@ -496,7 +543,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             selected.request(op).put("revision", data.revision).put("todoPath", data.todoPath)
         if (task != null) request.put("line", task.line)
         request.put("text", text)
-        if (op == "send") request.put("session", data.session)
+        if (op == "send") {
+            if (data.session.isBlank() || terminal?.isAgent != true) return
+            request.put("session", data.session)
+        }
         busy = true
         viewModelScope.launch {
             try {
@@ -507,8 +557,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 }
                 if (selected == target) refresh(true)
             } catch (e: Exception) {
-                error =
-                    "${selected.terminal}: ${e.message ?: "Request failed"}. Refresh before retrying."
+                error = "${e.message ?: "Request failed"}. Refresh before retrying."
             } finally {
                 busy = false
             }

@@ -182,8 +182,8 @@ private fun App(vm: Workspace) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 var tick = 0
                 while (true) {
-                    delay(4000)
-                    vm.tick(++tick % 8 == 0)
+                    delay(2000)
+                    vm.tick(++tick % 6 == 0)
                 }
             }
     }
@@ -260,7 +260,7 @@ private fun App(vm: Workspace) {
                                     (if (showLeft) left else 0f) -
                                     (if (showRight) right else 0f) >= 540
                             @Composable
-                            fun PanelTools() {
+                            fun PanelTools(close: () -> Unit = {}) {
                                 if (wide && !vm.demo) {
                                     var menu by remember { mutableStateOf(false) }
                                     Box {
@@ -283,10 +283,11 @@ private fun App(vm: Workspace) {
                                                             DropdownMenuItem(
                                                                 text = {
                                                                     Text(
-                                                                        "${project.name} · ${t.name} · ${t.address}\n$machine"
+                                                                        "${project.name} · ${project.sessionName(t)}\n$machine"
                                                                     )
                                                                 },
                                                                 onClick = {
+                                                                    close()
                                                                     vm.split = next
                                                                     vm.right = false
                                                                     vm.sidebar = false
@@ -312,6 +313,7 @@ private fun App(vm: Workspace) {
                                 }
                                 listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
                                     Tool(p.name, p.symbol(), showRight && vm.panel == p) {
+                                        close()
                                         panel(p)
                                     }
                                 }
@@ -333,6 +335,17 @@ private fun App(vm: Workspace) {
                                 val other = if (page == Page.Chat) Page.Terminal else Page.Chat
                                 Tool("Switch to $other", other.symbol()) { vm.page = other }
                                 if (!vm.zen && singleBar) PanelTools()
+                                else if (!vm.zen) {
+                                    var more by remember { mutableStateOf(false) }
+                                    Box {
+                                        Tool("Workspace tools", Icons.Outlined.MoreVert) {
+                                            more = true
+                                        }
+                                        DropdownMenu(more, { more = false }) {
+                                            Row { PanelTools { more = false } }
+                                        }
+                                    }
+                                }
                                 Tool(
                                     if (vm.zen) "Exit Zen Mode" else "Zen Mode",
                                     if (vm.zen) Icons.Outlined.FullscreenExit
@@ -342,22 +355,6 @@ private fun App(vm: Workspace) {
                                 }
                             }
 
-                            if (!vm.zen && !singleBar)
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        vm.terminal?.name.orEmpty(),
-                                        Modifier.weight(1f).padding(start = 12.dp),
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                    PanelTools()
-                                }
                             val split = vm.split
                             val peer = split?.let { vm.connection(it) }
                             Row(Modifier.weight(1f)) {
@@ -365,7 +362,16 @@ private fun App(vm: Workspace) {
                                 if (wide && !vm.zen && split != null && peer != null) {
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Title(split.terminal, split.machine)
+                                            val p =
+                                                vm.machines[split.machine]?.find {
+                                                    it.id == split.project
+                                                }
+                                            val t =
+                                                p?.terminals?.find { it.address == split.terminal }
+                                            Title(
+                                                p?.name ?: "Terminal",
+                                                if (t != null) p.sessionName(t) else split.machine,
+                                            )
                                             Tool("Close split", Icons.Outlined.Close) {
                                                 vm.split = null
                                             }

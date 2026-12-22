@@ -202,21 +202,48 @@ def _parts(role, content):
 
 def _tool(part):
     name = part.get("name")
-    return "tools", name if isinstance(name, str) and re.fullmatch(r"[\w.-]{1,96}", name) else "tool"
+    if not isinstance(name, str) or not re.fullmatch(r"[\w.-]{1,96}", name):
+        name = "tool"
+    return "tools", name, _call_key(part.get("call_id") or part.get("id"))
+
+
+def _call_key(value):
+    return _hash(value) if isinstance(value, str) and value else None
+
+
+def _result(results, call_id, item):
+    key = _call_key(call_id)
+    if not key:
+        return
+    failed = (item.get("isError") or item.get("is_error") or item.get("error")
+              or item.get("success") is False or item.get("exit_code") not in (None, 0)
+              or item.get("status") in ("failed", "error", "cancelled", "aborted"))
+    # Codex can write both an output and a completion event, in either order.
+    if failed:
+        results[key] = "error"
+    else:
+        results.setdefault(key, "done")
 
 
 def _internal(row):
     return row.get("isMeta") or row.get("isSidechain") or row.get("isCompactSummary") or "toolUseResult" in row
 
 
-def _codex(row, pair, rollback):
+def _codex(row, pair, rollback, results):
     payload = row.get("payload")
     if not isinstance(payload, dict) or _internal(row) or _internal(payload):
         return [], pair, rollback
     kind = payload.get("type")
     response = row.get("type") == "response_item"
     if response and kind in ("function_call", "custom_tool_call", "web_search_call", "local_shell_call"):
+        if not rollback and payload.get("status") in ("completed", "failed", "error"):
+            _result(results, payload.get("call_id") or payload.get("id"), payload)
         return ([] if rollback else [_tool(payload)]), "", rollback
+    if not rollback and ((response and kind in ("function_call_output", "custom_tool_call_output"))
+                         or (row.get("type") == "event_msg" and kind in (
+                             "exec_command_end", "patch_apply_end", "mcp_tool_call_end", "web_search_end"))):
+        _result(results, payload.get("call_id"), payload)
+        return [], pair, rollback
     if response and kind == "message":
         parts = _parts(payload.get("role"), payload.get("content"))
     elif row.get("type") == "event_msg":
@@ -236,7 +263,7 @@ def _codex(row, pair, rollback):
     if not parts:
         return [], pair, rollback
     # Codex writes both a UI event and a model response, in either order.
-    role, text = parts[0]
+    role, text = parts[0][:2]
     key = _hash(role + text)
     if pair == str(int(not response)) + key:
         return [], "", rollback
@@ -246,7 +273,7 @@ def _codex(row, pair, rollback):
     return parts, pair, rollback
 
 
-def _tree(row, provider, parent):
+def _tree(row, provider, parent, results):
     key, link = ("id", "parentId") if provider == "pi" else ("uuid", "parentUuid")
     if (not row.get(key) or row.get("isSidechain") or row.get("type") == "session"
             or (parent and _hash(row[key]) != parent)):
@@ -256,25 +283,45 @@ def _tree(row, provider, parent):
         ancestor = row.get("logicalParentUuid")
     parent = _hash(ancestor) if ancestor else "root"
     message = row.get("message") or {}
-    if not isinstance(message, dict) or _internal(row) or _internal(message):
+    if not isinstance(message, dict):
         return [], parent
     role = message.get("role")
     if row.get("type") != ("message" if provider == "pi" else role):
         return [], parent
     if role == "user" and "extension" in (row.get("source"), message.get("source")):
         return [], parent
-    return _parts(role, message.get("content")), parent
+    content = message.get("content")
+    # Claude's toolUseResult marks a hidden row, but its result IDs still count.
+    if provider == "pi" and role == "toolResult":
+        _result(results, message.get("toolCallId"), message)
+    elif provider == "claude" and isinstance(content, list):
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            kind = part.get("type")
+            if role == "user" and kind == "tool_result":
+                _result(results, part.get("tool_use_id"), part)
+            elif role == "assistant" and isinstance(kind, str) and kind.endswith("_tool_result"):
+                _result(results, part.get("tool_use_id"), part)
+    if _internal(row) or _internal(message):
+        return [], parent
+    return _parts(role, content), parent
 
 
-def _page(stream, provider, session, size, cursor):
+def _page(stream, provider, session, size, cursor, working):
+    results = {}
+    latest = working and not cursor
     end, parent, rollback, index, length = size, "", 0, 0, 0
     # Numeric offsets and hashes only: never accept a file or session path.
     # For Codex, parent carries the mirror key instead of a branch link.
     if cursor is not None and cursor != "":
-        match = re.fullmatch(r"([a-f0-9]{32}):(\d{1,19}):([a-f0-9]{0,33}):(\d{1,10}):(\d{1,9}):(\d{1,9})", cursor)
+        match = re.fullmatch(r"([a-f0-9]{32}):(\d{1,19}):([a-f0-9]{0,33}):(\d{1,10}):(\d{1,9}):(\d{1,9})"
+                             r"((?::[01][a-f0-9]{32}){0,128})", cursor)
         if not match or match[1] != session or int(match[2]) > size:
             raise ValueError
-        end, parent, rollback, index, length = int(match[2]), match[3], *map(int, match.groups()[3:])
+        end, parent, rollback, index, length = int(match[2]), match[3], *map(int, match.groups()[3:6])
+        for entry in match[7].split(":")[1:]:
+            results[entry[1:]] = "error" if entry[0] == "1" else "done"
     messages = []
     budget = PAGE
     for start, raw in _records(stream, end):
@@ -299,23 +346,23 @@ def _page(stream, provider, session, size, cursor):
             end = start
             continue
         if provider == "codex":
-            parts, next_parent, next_rollback = _codex(row, parent, rollback)
+            parts, next_parent, next_rollback = _codex(row, parent, rollback, results)
         else:
-            parts, next_parent = _tree(row, provider, parent)
+            parts, next_parent = _tree(row, provider, parent, results)
             next_rollback = 0
         if index:
             parts = parts[:index]
-            if length:
+            if length and parts[-1][0] != "tools":
                 parts[-1] = parts[-1][0], parts[-1][1][:length]
         index = length = 0
         while parts:
-            kind, text = parts[-1]
+            kind, text = parts[-1][:2]
             text = text.encode("utf8", "replace").decode()
             if len(messages) >= 100 or budget < 512:
                 index = len(parts)
                 length = len(text)
                 break
-            cost = len(json.dumps(text)) + 48
+            cost = len(json.dumps(text)) + (72 if kind == "tools" else 48)
             if cost > budget:
                 index, length = len(parts), len(text)
                 if messages:
@@ -323,10 +370,16 @@ def _page(stream, provider, session, size, cursor):
                 # Even an astral character costs at most 12 escaped JSON bytes.
                 length -= (PAGE - 50) // 12
                 text = text[length:]
-            if kind == "tools" and messages and messages[-1]["kind"] == "tools":
-                messages[-1]["text"] = text + ", " + messages[-1]["text"]
+            if kind == "tools":
+                state = results.pop(parts[-1][2], "running" if latest else "unknown")
+                if messages and messages[-1]["kind"] == "tools":
+                    messages[-1]["text"] = text + ", " + messages[-1]["text"]
+                    messages[-1]["states"].insert(0, state)
+                else:
+                    messages.append(dict(kind=kind, text=text, states=[state]))
             else:
                 messages.append(dict(kind=kind, text=text))
+            latest = False
             budget -= cost
             if index:
                 break
@@ -338,6 +391,10 @@ def _page(stream, provider, session, size, cursor):
             end = 0
             break
     older = f"{session}:{end}:{parent}:{rollback}:{index}:{length}" if end else ""
+    if older:
+        # Bound cross-page evidence; never serialize raw IDs or result payloads.
+        for key in list(results)[-128:]:
+            older += f":{int(results[key] == 'error')}{key}"
     return dict(messages=messages[::-1], cursor=older, session=session)
 
 
@@ -360,6 +417,7 @@ def history(row, cursor=None):
             header = stream.readline(65536)
             identity = hashlib.sha256(header).hexdigest() if header.endswith(b"\n") else ""
             session = _hash(f"{provider}:{path}:{info.st_dev}:{info.st_ino}:{identity}")
-            return _page(stream, provider, session, info.st_size, cursor)
+            working = (row.get("status") or {}).get("state") == "working"
+            return _page(stream, provider, session, info.st_size, cursor, working)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, StopIteration, RecursionError, OverflowError):
         return empty

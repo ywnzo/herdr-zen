@@ -211,7 +211,12 @@ def _host(row, request, owner, meta, sock, stream):
         return result
     if action == 'reference':
         return dict(path=str(_upload(owner, request)))
-    if action == 'answer':
+    if action == 'message':
+        text = request['text']
+        _require(state['dialog'] is None and isinstance(text, str) and text.strip()
+                 and len(text) <= 8000 and '\0' not in text)
+        op = dict(op='send', images=[], text=text, mode='auto')
+    elif action == 'answer':
         review = request['review']
         permission = _permission(state, owner, int(review.split(':')[0]), meta['token'])
         _require(permission and review == permission['review'] and request['choice'] in [c['id'] for c in permission['choices']])
@@ -250,7 +255,9 @@ def handle(row, request):
         action = request['action']
         if meta and request.get('session'):
             _require(meta['session'] == request['session'])
-        if action != 'status':
+        if action == 'message':
+            _require(meta and request.get('session') == meta['session'] and meta['session'])
+        elif action != 'status':
             _require(request['owner'] == owner)
             if action == 'chunk':
                 return _upload(owner, request)

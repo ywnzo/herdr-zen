@@ -105,7 +105,7 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
     val resolver = resolverContext.contentResolver
     val scope = rememberCoroutineScope()
     val key = target to Page.Chat
-    val destination = "${target.machine} · ${target.project} · ${target.terminal}"
+    val destination = "${target.machine} · ${vm.project?.name} · ${vm.terminal?.display}"
     val session = vm.data.session
     var status by remember { mutableStateOf<JSONObject?>(null) }
     var review by remember { mutableStateOf<JSONObject?>(null) }
@@ -175,14 +175,23 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
         }
     val current = status
     val permission = current?.optJSONObject("permission")
-    val canAttach =
-        current != null && (!current.optBoolean("host") || current.optBoolean("canSend"))
+    val canAttach = current != null
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(
-            enabled = !busy && canAttach && !vm.busy,
+            enabled = !busy && !vm.busy,
             onClick = {
-                pickedFor = current
-                picker.launch(arrayOf("*/*"))
+                if (current == null) {
+                    refresh++
+                    android.widget.Toast.makeText(
+                            resolverContext,
+                            "Attachment service unavailable. Reconnect with the Zen bridge update enabled.",
+                            android.widget.Toast.LENGTH_LONG,
+                        )
+                        .show()
+                } else {
+                    pickedFor = current
+                    picker.launch(arrayOf("*/*"))
+                }
             },
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp))
@@ -263,7 +272,8 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
     attachment?.let { file ->
         val captured = checkNotNull(pickedFor)
         val owner = captured.getString("owner")
-        val send = captured.optBoolean("host")
+        val send =
+            captured.optBoolean("host") && captured.optBoolean("canSend") && session.isNotBlank()
         val image = send && file.preview != null && captured.optBoolean("images")
         val action = if (image) "send" else if (send) "sendFile" else "reference"
         val verb = if (image) "Send image" else if (send) "Send file path" else "Upload"
@@ -302,6 +312,7 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
                     enabled =
                         !busy &&
                             canAttach &&
+                            (!send || current?.optBoolean("canSend") == true) &&
                             current?.optString("owner") == owner &&
                             vm.drafts[key].orEmpty() == draft,
                     onClick = {
@@ -331,6 +342,7 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
                             check(vm.target == target && vm.drafts[key].orEmpty() == draft)
                             val request =
                                 agentRequest(action, owner)
+                                    .put("session", session)
                                     .put("upload", upload)
                                     .put("ext", file.ext)
                                     .put("sha256", file.digest)
@@ -340,6 +352,7 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
                             val result = vm.call(target, request)
                             if (send) {
                                 if (vm.drafts[key].orEmpty() == draft) vm.drafts.remove(key)
+                                vm.refresh()
                                 if (image) "Image submitted" else "File path submitted"
                             } else {
                                 val existing = vm.drafts[key].orEmpty()

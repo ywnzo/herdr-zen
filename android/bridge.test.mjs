@@ -47,7 +47,7 @@ else: sys.exit(1)
   const options = () => ({ cwd: home, encoding: "utf8", timeout: 5000,
     env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, TMPDIR: home, FIXTURE: JSON.stringify([docs, terminals]) } });
   function call(request) {
-    const result = spawnSync("python3", [bridge], { ...options(),
+    const result = spawnSync("python3", [existsSync(join(home,"bridge.py"))?join(home,"bridge.py"):bridge], { ...options(),
       input: typeof request === "string" ? request : JSON.stringify({ ...selection, ...request }) });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
@@ -181,11 +181,17 @@ test("only one writer can publish against a shared revision", async t => {
 });
 
 test("requires exact current membership and passes text as one literal argument", t => {
-  const { call, sent, terminals } = fixture(t);
+  const { call, sent, terminals, home:tHome } = fixture(t);
   const send = { op: "send", text: "--force $(echo unsafe) ' hi" };
   for (const terminal of ["t2", "t3", "host/t4", "tab", "--help", "", null]) assert.ok(call({ ...send, terminal }).error);
   assert.ok(call({ ...send, project: "../p" }).error);
   assert.ok(!existsSync(sent));
+  assert.ok(call(send).error);
+  assert.ok(call({...send,session:'stale'}).error);
+  assert.ok(!existsSync(sent));
+  writeFileSync(join(tHome,"bridge.py"),readFileSync(bridge));
+  writeFileSync(join(tHome,"history.py"),'def history(row,cursor): return dict(session="verified")');
+  send.session="verified";
   assert.deepEqual(call(send), { ok: true });
   assert.deepEqual(JSON.parse(readFileSync(sent)), ["send", "--", "t1b", send.text]);
   terminals[0].state = "finished";

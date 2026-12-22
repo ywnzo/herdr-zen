@@ -73,6 +73,15 @@ def chunk(data=image,**args):
 function check(name, code) {
   test(name, () => execFileSync('python3', ['-c', fixture + code], { cwd: new URL('.', import.meta.url) }));
 }
+check('text sends once to the verified host, never through an active dialog', `
+a=dict(text='test', session=g['_session'](path,'pi'))
+rejected('message',**a)
+snapshot.update(phase='idle',dialog=None,capabilities={})
+rejected('message',text='test')
+rejected('message',text='test',session='wrong')
+call('message',**a)
+assert len(sent)==1 and sent[0]['op']=='send' and sent[0]['images']==[] and sent[0]['text']=='test'
+`);
 check('fresh, explicitly reviewed, exact permission and nonpersistent choice only', `
 s = call()
 assert [c['id'] for c in s['permission']['choices']]==['yes','no']
@@ -109,6 +118,13 @@ os.utime(lock,(1,1)); rejected(); os.utime(lock,None)
 welcome['chat']='other'; rejected(); welcome['chat']='abc'
 snapshot['sessionFile']='other'; rejected(); snapshot['sessionFile']=str(path)
 dialog['method']='confirm'; assert not call().get('permission')
+`);
+check('attach files to a draft while the host is working', `
+snapshot.update(phase='working',dialog=None)
+o=call()['owner']
+u=chunk(owner=o,offset=0)
+r=call('reference',owner=o,upload=u,sha256=hashlib.sha256(image).hexdigest(),ext='png',confirmed=True)
+assert Path(r['path']).read_bytes()==image and not sent
 `);
 check('ordered, bounded, owner-bound upload; send only once after digest and review', `
 snapshot.update(phase='idle',dialog=None)

@@ -222,11 +222,7 @@ fun TerminalPicker(vm: Workspace, modifier: Modifier) {
                 p.terminals.forEach { t ->
                     DropdownMenuItem(
                         text = {
-                            Text(
-                                "${t.display} · ${t.name} · ${t.address}",
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Text(p.sessionName(t), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         },
                         onClick = {
                             open = false
@@ -306,7 +302,7 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                 items(messages) { m ->
                     when (m.kind) {
                         "tools" -> {
-                            var expanded by remember(m) { mutableStateOf(false) }
+                            var expanded by remember(vm.target) { mutableStateOf(false) }
                             Row(
                                 Modifier.clickable { expanded = !expanded }.heightIn(min = 44.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -317,9 +313,9 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                                     Modifier.size(17.dp),
                                     tint = colors.onSurfaceVariant,
                                 )
-                                val count = m.text.lines().size
+
                                 Text(
-                                    if (count == 1) "1 tool called" else "$count tools called",
+                                    m.summary,
                                     Modifier.padding(horizontal = 8.dp),
                                     fontSize = 13.sp,
                                     color = colors.onSurfaceVariant,
@@ -335,7 +331,17 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                             if (expanded)
                                 SelectionContainer {
                                     Text(
-                                        m.text,
+                                        m.calls
+                                            .mapIndexed { i, name ->
+                                                listOfNotNull(
+                                                        name,
+                                                        m.states.getOrNull(i)?.takeUnless {
+                                                            it == "unknown"
+                                                        },
+                                                    )
+                                                    .joinToString(" · ")
+                                            }
+                                            .joinToString("\n"),
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 13.sp,
                                     )
@@ -400,12 +406,12 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
     val key = vm.target to source
     val draft = vm.drafts[key].orEmpty()
     val task = source == Page.Todo
-    var confirm by remember(key, vm.data.session) { mutableStateOf(false) }
+
     val enabled =
         draft.isNotBlank() &&
             !vm.busy &&
             vm.terminal != null &&
-            (vm.demo || vm.data.revision.isNotBlank())
+            (vm.demo || (if (task) vm.data.revision.isNotBlank() else vm.data.session.isNotBlank()))
     OutlinedTextField(
         draft,
         { if (it.length <= (if (task) 280 else 8000)) vm.drafts[key] = it },
@@ -428,11 +434,7 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
         trailingIcon = {
             IconButton(
                 enabled = enabled,
-                onClick = {
-                    if (task || vm.demo)
-                        vm.change(if (task) "add" else "send", draft, source = source)
-                    else confirm = true
-                },
+                onClick = { vm.change(if (task) "add" else "send", draft, source = source) },
             ) {
                 Icon(
                     if (task) Icons.Outlined.Add else Icons.Outlined.ArrowUpward,
@@ -441,29 +443,6 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
             }
         },
     )
-    if (confirm)
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Send and press Enter?") },
-            text = {
-                Text(
-                    "${vm.target.machine} · ${vm.project?.name} · ${vm.target.terminal}\nThis may execute a shell command.\n\n$draft",
-                    Modifier.verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = enabled,
-                    onClick = {
-                        confirm = false
-                        vm.change("send", draft, source = source)
-                    },
-                ) {
-                    Text("Send")
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
 }
 
 @Composable
@@ -487,7 +466,7 @@ fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
                         if (vm.demo) "Demo · sample data only" else "SSH · ${vm.target.machine}",
                         color = colors.secondary,
                     )
-                    Text("${vm.terminal?.agent} · ${vm.terminal?.state} · ${vm.target.terminal}")
+                    Text(vm.terminal?.caption.orEmpty())
                     Text(vm.data.cwd, fontSize = 14.sp)
                     Text(
                         "${vm.data.branch.ifBlank{"No branch"}}  ·  ${vm.data.changes.size} changes"

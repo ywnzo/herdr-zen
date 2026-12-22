@@ -499,12 +499,21 @@ def handle(request):
         except ValueError as exc:
             raise BridgeError(str(exc)) from exc
     if op == "history":
-        return conversation(live[address], request.get("cursor"))
+        row = live[address]
+        return dict(**conversation(row, request.get("cursor")),
+                    state=(row.get("status") or {}).get("state") or "live")
     if op == "send":
         text = request.get("text")
         if not isinstance(text, str) or not text.strip() or "\0" in text:
             raise BridgeError("Expected message text")
-        if request.get("session") and conversation(live[address]).get("session") != request["session"]:
+        row = live[address]
+        if (row.get("labels") or {}).get("herdr-chat.chat"):
+            try:
+                return runpy.run_path(str(HELPERS / "agent.py"))["handle"](row, dict(
+                    action="message", text=text, session=request.get("session")))
+            except ValueError as exc:
+                raise BridgeError("Chat unavailable or awaiting approval; refresh before retrying") from exc
+        if not request.get("session") or conversation(row).get("session") != request["session"]:
             raise BridgeError("Agent session changed; refresh first")
         run("hc", "send", "--", address, text)
         return {"ok": True}

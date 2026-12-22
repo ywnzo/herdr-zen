@@ -19,6 +19,24 @@ data class Project(
     val terminals: List<Terminal>,
 )
 
+fun Project.sessionName(t: Terminal): String {
+    fun label(x: Terminal): String {
+        val display = x.display.takeUnless { it == x.address } ?: "Terminal"
+        val name = x.name.trim()
+        return if (
+            name.isBlank() ||
+                name == x.address ||
+                name.equals(display, true) ||
+                name.equals(x.agent, true)
+        )
+            display
+        else "$display · $name"
+    }
+    val base = label(t)
+    val matches = terminals.filter { label(it) == base }
+    return if (matches.size < 2) base else "$base ${matches.indexOfFirst{it.address==t.address}+1}"
+}
+
 val Terminal.isAgent
     get() =
         chat ||
@@ -33,7 +51,8 @@ val Terminal.display
             "claude code" -> "Claude Code"
             "pi" -> "Pi"
             "codex" -> "Codex"
-            else -> agent.ifBlank { name }.ifBlank { "Terminal" }
+            else ->
+                agent.ifBlank { name.takeUnless { it == address }.orEmpty() }.ifBlank { "Terminal" }
         }
 val Terminal.caption
     get() =
@@ -95,7 +114,28 @@ data class Target(val machine: String, val project: String, val terminal: String
 
 data class Task(val line: Int, val text: String, val done: Boolean, val category: String = "")
 
-data class Message(val kind: String, val text: String)
+data class Message(val kind: String, val text: String, val states: List<String> = emptyList()) {
+    val calls
+        get() = text.split(", ", "\n").filter { it.isNotBlank() }
+
+    val summary: String
+        get() {
+            val count = calls.size
+            val label = if (count == 1) "1 tool" else "$count tools"
+            val failed = states.count { it == "error" }
+            val running = states.count { it == "running" }
+            val details =
+                listOfNotNull(
+                    if (running > 0) "$running running" else null,
+                    if (failed > 0) "$failed failed" else null,
+                )
+            return when {
+                details.isNotEmpty() -> label + " · " + details.joinToString(", ")
+                states.size == count && states.all { it == "done" } -> "$label · done"
+                else -> "$label called"
+            }
+        }
+}
 
 data class Snapshot(
     val screen: String = "",
@@ -164,7 +204,9 @@ fun snapshot(data: JSONObject) =
         data.optString("revision"),
         data.optJSONArray("files").strings(),
         data.optJSONArray("changes").strings(),
-        data.optJSONArray("messages").rows { Message(it.getString("kind"), it.getString("text")) },
+        data.optJSONArray("messages").rows {
+            Message(it.getString("kind"), it.getString("text"), it.optJSONArray("states").strings())
+        },
         data.optString("cursor"),
         data.optString("session"),
         data.optJSONArray("usage").strings(),

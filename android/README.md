@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc4
+# Herdr Zen for Android · 1.0.0-rc5
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -61,15 +61,17 @@ until you connect. Demo edits are temporary.
   when a live Pi, Codex or Claude session is verified. Loading earlier history
   pauses transcript updates until **Return to live conversation**. Tools show
   names, not arguments. Very large individual log records may be skipped.
-  When history cannot be verified, open Terminal explicitly. Chat never displays raw terminal output. Chat confirms before
-  pasting with `hc send` and **pressing Enter**, which may execute commands.
+  When history cannot be verified, open Terminal explicitly. Chat never displays raw terminal output. Send submits immediately after checking the displayed session.
+  Hosted chats use the local chat protocol; terminal agents use `hc send`.
+  Tool groups show live counts and individual results when the provider records them.
+  The ⋮ menu holds panel shortcuts on narrow screens.
 - **Terminal** attaches directly with `hc attach`. Keys go straight to the
   terminal without confirmation. Use the extra key row for control sequences.
   Attachment may resize the terminal seen on desktop. Leaving detaches but
   doesn't stop the remote process. Use Reconnect to reattach.
 - **Review permission** and direct file/image sends require a verified local
   Linux Herdr Chat host. Truncated or unsupported approvals must be handled
-  on desktop. For ordinary terminal sessions approve in the TUI; attaching a
+  on desktop. While the host is busy, attachments go into the draft as private paths. For ordinary terminal sessions approve in the TUI; attaching a
   file adds its private host path to your draft, not a direct provider upload.
   The limit is 5 MiB. Old transfers are swept on a subsequent upload after
   24 hours; this isn't guaranteed deletion. Don't upload secrets.
@@ -118,7 +120,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc4.apk"
+./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc5.apk"
 ```
 
 The signing script creates a private key and password on first use in
