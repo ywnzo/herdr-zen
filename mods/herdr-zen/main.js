@@ -161,6 +161,7 @@ export default class ZenSidebar extends View {
         }
         if (command.startsWith("close-agent-project:")) this.memory.closeProject(command.slice("close-agent-project:".length), context);
         if (command === "reopen-project") this.memory.picker(context);
+        if (command === "session-history") this.memory.picker(context, true);
         if (command.startsWith("reopen-agent:")) this.memory.reopen(command, context);
         if (command === "next-attention") nextAttention();
         if (command === "quick-switcher") this.openSwitcher();
@@ -548,12 +549,16 @@ export default class ZenSidebar extends View {
           run("space.new", { machine: machine ?? "" });
         });
       const toggle = `${collapsed ? "Expand" : "Collapse"} ${title}`;
+      const health = this.memory?.health.get(machine);
+      const hint = health ? `${toggle} · ${health.text}` : toggle;
       const disclosure = Button.new(`zen-toggle-${key}`).h_flex().flex_1().min_w(0).h(28)
         .items_center().justify_start().px(narrow ? 1 : 8).gap(narrow ? 2 : 7).rounded(5)
         .text_color(t.muted).hover(el => el.bg(t.hover).text_color(t.foreground))
-        .tab_stop(true).focus(el => el.bg(t.selected)).accessibility_label(toggle).tooltip(toggle)
+        .tab_stop(true).focus(el => el.bg(t.selected)).accessibility_label(hint).tooltip(hint)
         .when(grouped && !narrow, el => el.child(icon(machine ? "server" : "monitor", 13, t.dim)))
         .when(grouped || !narrow, el => el.child(label(title).text_size(11.5).font_semibold()))
+        .when(Boolean(health) && !narrow, el => el.child(div().size(5).rounded_full()
+          .bg(health.warning ? t.blocked ?? t.accent : t.dim)))
         .child(icon(collapsed ? "chevron-right" : "chevron-down", 10, t.dim))
         .on_click(() => { if (!this.drag.suppressClick) setDeviceCollapsed(machine, !collapsed); });
       const heading = h_flex().id(`zen-project-heading-${key}`).w_full().h(28).flex_none().items_center()

@@ -36,6 +36,130 @@ function fixture(t) {
   return { run, add, ids, pi, projects, rows, home, terms };
 }
 
+test("checkpoint prunes the final removed agent but retains bounded earlier snapshots", t => {
+  const {run,add,projects,rows,ids,home} = fixture(t);
+  const term = add(1,"codex",["codex","resume",ids[0]]);
+  for (let i=0; i<8; i++) {
+    term.resume.words[1].record.argv[2] = ids[i%4];
+    assert.deepEqual(run("checkpoint").unsafe, []);
+  }
+  term.state="finished"; rows.pop(); run("checkpoint"); projects.pop();
+  assert.deepEqual(run("list"), []);
+  const saved = JSON.parse(readFileSync(join(home,"herdr-zen/default.json"))).sp1;
+  assert.equal(saved.rows.length,0);
+  assert.equal(saved.previous.length,5);
+  assert.equal(saved.previous[0].rows[0].value,ids[3]);
+  const earlier=run("history");
+  assert.equal(earlier.length,4); // coalesce repeated identities
+  assert.deepEqual(run("open",{id:earlier[0].id}).rows[0].argv,["codex","resume",ids[3]]);
+});
+
+test("checkpoint flags unidentifiable, missing and replaced terminals before closing", t => {
+  const {run,add,ids,terms} = fixture(t);
+  const term = add(1,"pi",["pi","--session",ids[0]]);
+  assert.equal(run("checkpoint").counts.sp1,1);
+  term.resume=null;
+  assert.deepEqual(run("checkpoint",{id:"sp1"}).unsafe,["sp1"]);
+  term.created_ms++;
+  assert.deepEqual(run("checkpoint",{id:"sp1"}).unsafe,["sp1"]);
+  delete terms[1];
+  assert.deepEqual(run("checkpoint",{id:"sp1"}).unsafe,["sp1"]);
+});
+
+test("closing the final agent inside its shell retires it without waiting for a reboot", t => {
+  const {run,add,projects,rows,ids} = fixture(t);
+  const term=add(1,"codex",["codex","resume",ids[0]]);
+  run("checkpoint");
+  term.status=null; term.resume=null; rows[0].shell=true;
+  assert.equal(run("checkpoint").counts.sp1,0);
+  projects.pop(); term.state="finished";
+  assert.deepEqual(run("list"),[]);
+});
+
+test("a second snapshot cannot start the same conversation while the first is launching", t => {
+  const {run,add,projects,ids,rows}=fixture(t);
+  const a=add(1,"codex",["codex","resume",ids[0]]);
+  const b=add(2,"pi",["pi","--session",ids[1]]);
+  run("checkpoint");
+  rows.pop(); b.state="finished"; run("checkpoint");
+  a.state="finished"; projects.pop();
+  const earlier=run("history")[0];
+  assert.equal(run("open",{id:"sp1"}).count,1);
+  assert.deepEqual(run("open",{id:earlier.id}).rows.map(row=>row.argv[0]),["pi"]);
+});
+
+test("incomplete UI snapshots and a stale Pi label cannot discard a live session", t => {
+  const {run,add,home,pi,rows,ids} = fixture(t);
+  const term=add(1,"pi",["pi","--session",ids[0]]);
+  term.labels["herdr-chat.session"]=pi;
+  run("checkpoint");
+  const pane=rows.pop();
+  assert.deepEqual(run("checkpoint").unsafe,["sp1"]);
+  rows.push({...pane,session:"/different.jsonl"});
+  assert.deepEqual(run("checkpoint").unsafe,["sp1"]);
+  assert.equal(JSON.parse(readFileSync(join(home,"herdr-zen/default.json"))).sp1.rows[0].value,pi);
+});
+
+test("Zen closes only after a successful, complete, unchanged checkpoint", async () => {
+  const source=readFileSync(new URL("./mods/herdr-zen/session-memory.js",import.meta.url),"utf8");
+  const code=source.replace(/^import .*$/gm,"").replace("export class SessionMemory","class SessionMemory");
+  const project={id:"sp1",machine:null,name:"Example",tabs:[]};
+  const calls=[];
+  const Memory = new Function("spaces","panes","terminals","notify","run",code+"; return SessionMemory")(
+    ()=>[project],()=>[],()=>[],()=>{},(...args)=>calls.push(args));
+  const memory=new Memory({timer:{after(){},every(){}}});
+  let job;
+  const close=async request=>{
+    memory.request=request;
+    memory.closeProject("sp1",{spawn(fn){ job=fn(); }});
+    await job;
+  };
+  const ok={counts:{sp1:0},unsafe:[]};
+  await close(async()=>{throw Error("disk full")});
+  await close(async()=>({...ok,unsafe:["sp1"]}));
+  await close(async()=>{project.name="Changed";return ok});
+  assert.deepEqual(calls,[]);
+  await close(async()=>ok);
+  assert.deepEqual(calls,[["space.close",{id:"sp1"}]]);
+});
+
+test("locked recovery waits and retries without duplicating a live agent", t => {
+  const {run,add,pi,home,rows} = fixture(t);
+  const term = add(1,"pi",["pi","--session",pi]);
+  run("save"); term.pid++; term.status=null; term.resume=null; rows[0].shell=true;
+  run("save");
+  const file=join(home,"herdr-zen/default.json"), history=JSON.parse(readFileSync(file));
+  history.sp1.rows[0].pending.since-=20;
+  writeFileSync(file,JSON.stringify(history));
+  writeFileSync(pi+".herdr-chat.lock","{}");
+  assert.deepEqual(run("save"),[]);
+  rmSync(pi+".herdr-chat.lock");
+  assert.equal(run("save").length,1);
+  assert.deepEqual(run("save"),[]);
+});
+
+test("standalone chat and terminal split restore by session, never by arbitrary mod props", t => {
+  const {run,add,pi,home,projects,rows,ids} = fixture(t);
+  const term = add(1,"codex",["codex","resume",ids[1]]);
+  const chat="c-test";
+  const chats=join(home,"data/herdr-chat/chats");
+  mkdirSync(chats,{recursive:true});
+  writeFileSync(join(chats,chat+".json"), JSON.stringify({chat,cwd:home,provider:"pi",sessionFile:pi,token:"never-copy"}));
+  projects[0].tabs=[{id:"tb1",name:"One",active:true}];
+  rows[0].tab="tb1";
+  projects[0].mods=[{pane:"p2",tab:"tb1",mod:"herdr-zen-chat"}];
+  const root={type:"row",children:[{content:{terminal:"t1"}},{id:"p2",content:{mod:"herdr-zen-chat",props:{chat,hostEnv:{key:"never-copy"}}}}]};
+  const docs=join(home,"herdr-core/default/docs.json");
+  writeFileSync(docs,JSON.stringify({"herdr-app":{value:{spaces:[{id:"sp1",tabs:[{id:"tb1",root}]}]}}}));
+  assert.equal(run("checkpoint",{appHome:home}).counts.sp1,2);
+  projects.pop(); term.state="finished"; writeFileSync(docs,"{}");
+  const restored=run("open",{id:"sp1",appHome:home});
+  assert.deepEqual(restored.tabs,[{name:"One",active:true,root:{direction:"right",children:[0,1]}}]);
+  assert.equal(restored.rows[1].chat,chat);
+  assert.equal(restored.rows[1].session,pi);
+  assert.doesNotMatch(readFileSync(join(home,"herdr-zen/default.json"),"utf8"),/never-copy/);
+});
+
 test("same-directory sessions reopen by exact identity, including switches, without replaying prompts", t => {
   const { run, add, ids, pi, projects, terms, home } = fixture(t);
   add(1, "pi", ["pi", "--session", ids[0]]).labels["herdr-chat.session"] = pi;
