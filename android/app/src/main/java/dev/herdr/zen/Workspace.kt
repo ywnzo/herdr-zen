@@ -1,7 +1,8 @@
 package dev.herdr.zen
 
+import android.app.Application
 import androidx.compose.runtime.*
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -66,8 +67,65 @@ enum class Page {
     Changes,
 }
 
-class Workspace : ViewModel() {
-    private val connections = mutableMapOf<String, Ssh>()
+class Workspace(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("workspace", 0)
+    val hosts = mutableStateMapOf<String, Host>()
+
+    init {
+        prefs.all
+            .filterKeys { it.startsWith("host:") }
+            .values
+            .forEach { raw ->
+                runCatching { profile(JSONObject(raw as String)) }
+                    .getOrNull()
+                    ?.let { hosts[it.id] = it }
+            }
+    }
+
+    fun forget(h: Host) {
+        prefs.edit().remove("host:" + h.id).apply()
+        hosts.remove(h.id)
+    }
+
+    var split by mutableStateOf<Target?>(null)
+    var readingEarlier by mutableStateOf(false)
+
+    fun connection(t: Target) = connections[t.machine]
+
+    suspend fun call(target: Target, request: JSONObject): JSONObject {
+        val ssh = connections[target.machine] ?: error("Reconnect to this machine")
+        request.put("project", target.project).put("terminal", target.terminal)
+        val result = withContext(Dispatchers.IO) { ssh.request(request) }
+        check(ssh === connections[target.machine]) { "Connection changed" }
+        return result
+    }
+
+    fun earlier() {
+        if (busy || data.cursor.isEmpty()) return
+        val selected = target
+        val current = data
+        busy = true
+        viewModelScope.launch {
+            try {
+                val past =
+                    snapshot(
+                        call(selected, selected.request("history").put("cursor", current.cursor))
+                    )
+                if (selected == target && current.session == data.session) {
+                    check(past.session == current.session) { "Conversation changed" }
+                    readingEarlier = true
+                    data =
+                        data.copy(messages = past.messages + current.messages, cursor = past.cursor)
+                }
+            } catch (e: Exception) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private val connections = mutableStateMapOf<String, Ssh>()
     private val pins = mutableMapOf<String, String>()
     private val gate = Mutex()
     private val examples = mutableMapOf<Target, Snapshot>()
@@ -93,7 +151,13 @@ class Workspace : ViewModel() {
     var zen by mutableStateOf(false)
     var sidebar by mutableStateOf(true)
     var right by mutableStateOf<Boolean?>(null)
-    var paper by mutableStateOf(false)
+    var paper by mutableStateOf(prefs.getBoolean("paper", false))
+
+    fun theme() {
+        paper = !paper
+        prefs.edit().putBoolean("paper", paper).apply()
+    }
+
     val project
         get() = machines[target.machine]?.firstOrNull { it.id == target.project }
 
@@ -103,6 +167,8 @@ class Workspace : ViewModel() {
     fun select(machine: String, p: Project, t: Terminal) {
         val next = Target(machine, p.id, t.address)
         if (next != target) {
+            readingEarlier = false
+            if (split == next) split = null
             target = next
             data = if (demo) examples.getOrPut(next) { example(next) } else Snapshot()
         }
@@ -111,14 +177,14 @@ class Workspace : ViewModel() {
         if (!demo) refresh()
     }
 
-    fun connect(host: Host, password: String, key: ByteArray?) {
+    fun connect(host: Host, password: String, key: ByteArray?, save: Boolean) {
         if (busy) return
-        val id = "${host.user}@${host.address}:${host.port}"
+        val id = host.id
         val pin = host.fingerprint.trim().trimEnd('=')
-        if (pins[id]?.let { it != pin } == true) {
+        if ((pins[id] ?: hosts[id]?.fingerprint)?.let { it != pin } == true) {
             key?.fill(0)
             error =
-                "Host fingerprint changed. Verify the key and disconnect before switching hosts."
+                "Host fingerprint changed. Verify the key and disconnect and forget the saved profile first."
             return
         }
         busy = true
@@ -142,7 +208,13 @@ class Workspace : ViewModel() {
                     folded.clear()
                     demo = false
                 }
+                if (save) {
+                    val saved = host.copy(fingerprint = pin)
+                    hosts[id] = saved
+                    prefs.edit().putString("host:" + id, profileJson(saved).toString()).apply()
+                }
                 pins[id] = pin
+                readingEarlier = false
                 connections.put(id, ssh)?.close()
                 data = Snapshot()
                 machines[id] = list
@@ -163,6 +235,8 @@ class Workspace : ViewModel() {
         connections.values.forEach { it.close() }
         connections.clear()
         pins.clear()
+        split = null
+        readingEarlier = false
         machines.clear()
         folded.clear()
         drafts.clear()
@@ -180,6 +254,7 @@ class Workspace : ViewModel() {
     }
 
     fun refresh(relist: Boolean = false) {
+        if (!relist && gate.isLocked) return
         val selected = target
         val ssh = connections[selected.machine] ?: return
         viewModelScope.launch {
@@ -199,7 +274,12 @@ class Workspace : ViewModel() {
                             snapshot(ssh.request(selected.request("read")))
                         }
                     if (selected == target && ssh === connections[selected.machine]) {
-                        data = latest
+                        if (readingEarlier && latest.session == data.session) {
+                            data = latest.copy(messages = data.messages, cursor = data.cursor)
+                        } else {
+                            readingEarlier = false
+                            data = latest
+                        }
                         error = null
                     }
                 } catch (e: Exception) {
@@ -216,12 +296,11 @@ class Workspace : ViewModel() {
         if (demo) {
             data =
                 when (op) {
-                    "toggle" ->
-                        data.copy(
-                            tasks =
-                                data.tasks.map { if (it == task) it.copy(done = !it.done) else it }
-                        )
-                    "add" -> data.copy(tasks = data.tasks + Task(data.tasks.size, text, false))
+                    "toggle",
+                    "add",
+                    "edit",
+                    "delete",
+                    "move" -> data.copy(tasks = changeTasks(data.tasks, op, task, text))
                     else ->
                         data.copy(
                             messages = data.messages + Message("user", text),
@@ -234,7 +313,9 @@ class Workspace : ViewModel() {
         }
         val ssh = connections[selected.machine] ?: return
         val request = selected.request(op).put("revision", data.revision)
-        if (task != null) request.put("line", task.line) else request.put("text", text)
+        if (task != null) request.put("line", task.line)
+        request.put("text", text)
+        if (op == "send") request.put("session", data.session)
         busy = true
         viewModelScope.launch {
             try {
@@ -243,7 +324,7 @@ class Workspace : ViewModel() {
                     if (task == null && drafts[selected to source] == text)
                         drafts.remove(selected to source)
                 }
-                if (selected == target) refresh()
+                if (selected == target) refresh(true)
             } catch (e: Exception) {
                 error =
                     "${selected.terminal}: ${e.message ?: "Request failed"}. Refresh before retrying."

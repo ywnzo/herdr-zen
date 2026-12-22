@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
@@ -248,6 +249,58 @@ def revision(root, source):
     return hashlib.sha256(os.fsencode(root) + b"\0" + (b"-" if source is None else b"+" + source.encode())).hexdigest()
 
 
+def task_end(lines, start):
+    end = start + 1
+    while end < len(lines) and re.match(r"^(?: {2,}|\t)\S", lines[end]):
+        if re.match(r"^ {0,3}#{1,6}(?:\s|$)", lines[end]):
+            break
+        end += 1
+    return end
+
+
+def mutate(lines, tasks, at, raw, request):
+    op = request["op"]
+    if op in ("add", "edit"):
+        text = request.get("text")
+        if not isinstance(text, str) or not text.strip() or units(text) > 280 or re.search(r"[\r\n\0]", text):
+            raise BridgeError("Expected a single task of 1–280 characters")
+        text = text.strip()
+    ending = re.search(r"\r\n?|\n", raw)
+    eol = ending[0] if ending else "\n"
+    if op == "add":
+        prefix = eol if at and not lines[at - 1].endswith(("\r", "\n")) else ""
+        lines.insert(at, prefix + "- [ ] " + text + eol)
+        return
+    line = request.get("line")
+    valid = {task["line"] for task in tasks}
+    if type(line) is not int or line not in valid:
+        raise BridgeError("Invalid task line")
+    i = line - 1
+    row = lines[i]
+    body = row.rstrip("\r\n")
+    match = CHECKBOX.match(body)
+    if op == "toggle":
+        pos = match.start(2)
+        lines[i] = row[:pos] + ("x" if row[pos] == " " else " ") + row[pos + 1:]
+    elif op == "edit":
+        lines[i] = body[:match.start(3)] + text + row[len(body):]
+    elif op == "delete":
+        del lines[i:task_end(lines, i)]
+    elif op == "move":
+        other = request.get("text")
+        if not isinstance(other, str) or other not in {str(n) for n in valid if n != line}:
+            raise BridgeError("Invalid second task")
+        a, b = sorted((i, int(other) - 1))
+        x, y = task_end(lines, a), task_end(lines, b)
+        first, second = lines[a:x], lines[b:y]
+        if not second[-1].endswith(("\n", "\r")):
+            second[-1] += eol
+            first[-1] = first[-1].rstrip("\r\n")
+        lines[a:y] = second + lines[x:b] + first
+    else:
+        raise BridgeError("Unknown task operation")
+
+
 def update(root, request):
     # Share the desktop remote-todo.py lock and compare again before publication.
     uid = os.getuid()
@@ -265,21 +318,7 @@ def update(root, request):
             raise BridgeError("TODO.md changed; refresh first")
         raw = "# TODO\n\n" if source is None else source
         lines, tasks, at = scan(raw)
-        if request["op"] == "toggle":
-            line = request.get("line")
-            if type(line) is not int or not any(task["line"] == line for task in tasks):
-                raise BridgeError("Invalid task line")
-            row = lines[line - 1]
-            pos = CHECKBOX.match(row.rstrip("\r\n")).start(2)
-            lines[line - 1] = row[:pos] + ("x" if row[pos] == " " else " ") + row[pos + 1:]
-        else:
-            text = request["text"].strip()
-            if not text or units(text) > 280 or re.search(r"[\r\n\0]", request["text"]):
-                raise BridgeError("Expected a single task of 1–280 characters")
-            ending = re.search(r"\r\n?|\n", raw)
-            eol = ending[0] if ending else "\n"
-            prefix = eol if at and not lines[at - 1].endswith(("\r", "\n")) else ""
-            lines.insert(at, prefix + "- [ ] " + text + eol)
+        mutate(lines, tasks, at, raw, request)
         result = "".join(lines)
         if units(result) > 250_000:
             raise BridgeError("TODO.md too large")
@@ -307,28 +346,48 @@ def update(root, request):
 HELPERS = Path(__file__).resolve().parent
 
 
-def history(row):
-    # Reuse the desktop's exact Linux owner checks. Never search by project path.
-    provider = (row.get("status") or {}).get("app") or (row.get("foreground") or {}).get("name")
-    if provider not in ("pi", "codex"):
-        return []
+def usage():
+    # Use only already-published desktop quota windows. Never query provider APIs.
+    path = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "herdr-app/shared.json"
+    values = []
     try:
-        resolve = runpy.run_path(str(HELPERS / (provider + "-session.py")))["resolve"]
-        args = [row["address"], int(row["pid"])]
-        if provider == "pi":
-            args.extend([(row.get("labels") or {})["herdr-chat.session"], False])
-        owner = resolve(*args)
-        if owner:
-            preview = runpy.run_path(str(HELPERS / "history-preview.py"))["preview"]
-            return preview(provider, Path(owner["session"]))
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, StopIteration, RecursionError):
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
+            return []
+        snapshot = json.loads(path.read_bytes()).get("usage-bar.snapshot", {})
+        for provider in ("codex", "claude", "cursor"):
+            record = snapshot.get(provider) or {}
+            if record.get("provider") != provider or record.get("error"):
+                continue
+            if not -60 <= time.time() - record["updated"] <= 360:
+                continue
+            for window in record["windows"][:6]:
+                label, used = window["label"], window["used"]
+                if re.fullmatch(r"\d{1,3}[hd]|Current|Auto|Other|Total", label) and 0 <= used <= 100:
+                    values.append(f"{provider.title()} {label} · {int(100.5 - used)}% left")
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
         pass
-    return []
+    return values
+
+
+def conversation(row, cursor=None):
+    helper = HELPERS / "history.py"
+    if not helper.is_file():
+        return dict(messages=[], session="", cursor="")
+    return runpy.run_path(str(helper))["history"](row, cursor)
+
+
+def attach(project, terminal):
+    _, spaces, owners, _ = inventory()
+    if project not in spaces or owners.get(terminal) != project or not re.fullmatch(r"t[0-9a-z]+", terminal):
+        raise BridgeError("Terminal no longer live in this project")
+    signal.alarm(0)
+    os.execvp("hc", ["hc", "attach", "--history", "500", "--", terminal])
 
 
 def handle(request):
     op = request.get("op")
-    if op not in ("list", "read", "send", "toggle", "add"):
+    file_ops = ("browse", "open", "save", "diff")
+    if op not in ("list", "read", "send", "toggle", "add", "edit", "delete", "move", "history", *file_ops):
         raise BridgeError("Unknown operation")
     projects, spaces, owners, live = inventory()
     if op == "list":
@@ -336,19 +395,28 @@ def handle(request):
     key, address = request.get("project"), request.get("terminal")
     if key not in spaces or address not in owners or owners[address] != key:
         raise BridgeError("Terminal no longer live in this project")
+    if op == "history":
+        return conversation(live[address], request.get("cursor"))
     if op == "send":
         text = request.get("text")
         if not isinstance(text, str) or not text.strip() or "\0" in text:
             raise BridgeError("Expected message text")
+        if request.get("session") and conversation(live[address]).get("session") != request["session"]:
+            raise BridgeError("Agent session changed; refresh first")
         run("hc", "send", "--", address, text)
         return {"ok": True}
     root = project_root(spaces[key])
+    if op in file_ops:
+        try:
+            return runpy.run_path(str(HELPERS / "files.py"))["handle"](root, request)
+        except ValueError as exc:
+            raise BridgeError(str(exc)) from exc
     if op != "read":
         return update(root, request)
     source, _ = load()
     row = live[address]
     cwd = (row.get("foreground") or {}).get("cwd") or row.get("cwd") or str(root)
-    return dict(messages=history(row), screen=run("hc", "read", "--lines", "150", "--", address)[-64000:],
+    return dict(**conversation(row), usage=usage(), screen=run("hc", "read", "--lines", "150", "--", address)[-64000:],
                 branch=git("branch", "--show-current").strip(), cwd=cwd,
                 tasks=scan(source or "")[1], revision=revision(root, source),
                 files=project_files(root),
@@ -362,6 +430,8 @@ if __name__ == "__main__":
     paths = os.environ.get("PATH", os.defpath).split(os.pathsep) + [str(Path.home() / ".local/bin")]
     os.environ["PATH"] = os.pathsep.join(path for path in paths if os.path.isabs(path))
     try:
+        if len(sys.argv) == 4 and sys.argv[1] == "attach":
+            attach(sys.argv[2], sys.argv[3])
         data = sys.stdin.buffer.read(65537)
         if len(data) > 65536:
             raise BridgeError("Request too large")

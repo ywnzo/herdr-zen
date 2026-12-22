@@ -29,6 +29,7 @@ fun Connect(vm: Workspace) {
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri = it }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var save by remember { mutableStateOf(true) }
     var reading by remember { mutableStateOf(false) }
     val busy = vm.busy || reading
     val dismiss = {
@@ -49,6 +50,29 @@ fun Connect(vm: Workspace) {
                 Text(
                     "Install the Zen bridge on your computer first. Verify the SSH host key there. Credentials stay in memory."
                 )
+                vm.hosts.values
+                    .sortedBy { it.id }
+                    .forEach { h ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    address = h.address
+                                    port = h.port.toString()
+                                    user = h.user
+                                    pin = h.fingerprint
+                                    password = ""
+                                    uri = null
+                                },
+                            ) {
+                                Text(h.id)
+                            }
+                            TextButton(enabled = !busy, onClick = { vm.forget(h) }) {
+                                Text("Forget")
+                            }
+                        }
+                    }
                 OutlinedTextField(
                     address,
                     { address = it },
@@ -102,6 +126,10 @@ fun Connect(vm: Workspace) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                 )
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(save, if (busy) null else { checked -> save = checked })
+                    Text("Remember host, user and fingerprint")
+                }
                 vm.error?.let { Text(it, color = colors.error) }
             }
         },
@@ -143,6 +171,7 @@ fun Connect(vm: Workspace) {
                                 Host(address.trim(), port.toInt(), user.trim(), pin.trim()),
                                 password,
                                 key,
+                                save,
                             )
                             password = ""
                         } catch (_: Exception) {

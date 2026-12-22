@@ -279,13 +279,86 @@ private fun App(vm: Workspace) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     TerminalPicker(vm, Modifier.weight(1f))
+                                    if (wide && !vm.demo) {
+                                        var menu by remember { mutableStateOf(false) }
+                                        Box {
+                                            Tool(
+                                                "Split terminal",
+                                                Icons.Outlined.VerticalSplit,
+                                                vm.split != null,
+                                            ) {
+                                                menu = true
+                                            }
+                                            DropdownMenu(menu, { menu = false }) {
+                                                var any = false
+                                                vm.machines.forEach { (machine, projects) ->
+                                                    projects.forEach { project ->
+                                                        project.terminals.forEach { t ->
+                                                            val next =
+                                                                Target(
+                                                                    machine,
+                                                                    project.id,
+                                                                    t.address,
+                                                                )
+                                                            if (next != vm.target) {
+                                                                any = true
+                                                                DropdownMenuItem(
+                                                                    text = {
+                                                                        Text(
+                                                                            "${project.name} · ${t.name} · ${t.address}\n$machine"
+                                                                        )
+                                                                    },
+                                                                    onClick = {
+                                                                        vm.split = next
+                                                                        vm.right = false
+                                                                        vm.sidebar = false
+                                                                        menu = false
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!any)
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                "Open another terminal on desktop first"
+                                                            )
+                                                        },
+                                                        enabled = false,
+                                                        onClick = {},
+                                                    )
+                                            }
+                                        }
+                                    }
                                     listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
                                         Tool(p.name, p.symbol(), showRight && vm.panel == p) {
                                             panel(p)
                                         }
                                     }
                                 }
-                            Conversation(vm, page)
+                            val split = vm.split
+                            val peer = split?.let { vm.connection(it) }
+                            Row(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f)) { Conversation(vm, page) }
+                                if (wide && !vm.zen && split != null && peer != null) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Title(split.terminal, split.machine)
+                                            Tool("Close split", Icons.Outlined.Close) {
+                                                vm.split = null
+                                            }
+                                        }
+                                        LiveTerminal(
+                                            peer,
+                                            split,
+                                            vm.paper,
+                                            Modifier.weight(1f).fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
                         }
                         else -> Inspector(vm, page) { vm.page = Page.Chat }
                     }
@@ -325,6 +398,9 @@ private fun App(vm: Workspace) {
                         Text("  " + vm.data.branch.ifBlank { "Changes" }, maxLines = 1)
                     }
                     Spacer(Modifier.weight(1f))
+                    vm.data.usage.firstOrNull()?.let {
+                        TextButton(onClick = { panel(Page.Status) }) { Text(it) }
+                    }
                     TextButton(onClick = { panel(Page.Status) }) {
                         Text(if (vm.demo) "Demo  ·  Status" else "SSH  ·  Status")
                     }

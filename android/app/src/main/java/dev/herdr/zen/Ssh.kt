@@ -27,7 +27,13 @@ import org.json.JSONTokener
 data class Host(val address: String, val port: Int, val user: String, val fingerprint: String)
 
 private const val COMMAND = "python3 -I \"\$HOME/.local/share/herdr-zen/bridge.py\""
-private const val CONNECT_MS = 15_000
+internal const val CONNECT_MS = 15_000
+
+internal fun attachCommand(target: Target): String {
+    require(target.project.matches(Regex("[A-Za-z0-9_.-]{1,256}")))
+    require(target.terminal.matches(Regex("t[0-9a-z]+")))
+    return "$COMMAND attach '${target.project}' '${target.terminal}'"
+}
 
 // One immutable repository per session. JSch checks the wire-format key before authentication.
 internal class PinnedHostKeys(fingerprint: String) : HostKeyRepository {
@@ -75,6 +81,8 @@ class Ssh : Closeable {
         jsch.setHostKeyRepository(PinnedHostKeys(host.fingerprint))
         val next = jsch.getSession(host.user, host.address, host.port)
         next.setConfig("StrictHostKeyChecking", "yes")
+        next.setServerAliveInterval(20000)
+        next.setServerAliveCountMax(3)
         next.setConfig(
             "PreferredAuthentications",
             if (privateKey == null) "password" else "publickey",
@@ -102,6 +110,18 @@ class Ssh : Closeable {
         } finally {
             secret.fill(0)
             jsch.removeAllIdentity()
+        }
+    }
+
+    // A PTY belongs to its caller, not to the synchronized request/response path.
+    internal fun terminal(target: Target): ChannelExec {
+        val command = attachCommand(target)
+        val active =
+            session.get()?.takeIf { it.isConnected } ?: throw IOException("SSH not connected")
+        return (active.openChannel("exec") as ChannelExec).apply {
+            setCommand(command)
+            setPty(true)
+            setPtyType("xterm-256color")
         }
     }
 
@@ -176,7 +196,8 @@ internal class BridgeOutput(private val limit: Int = 1_000_001) : OutputStream()
     @Synchronized
     fun result(status: Int): JSONObject {
         checkSpace(0) // JSch may consume a stream exception on its reader thread.
-        if (status != 0) throw IOException("Bridge exited with status $status")
+        if (status != 0)
+            throw IOException("Check Python and the installed Zen bridge (exit $status)")
         val text =
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray())).toString()
         val tokens = JSONTokener(text)
@@ -190,7 +211,16 @@ internal class BridgeOutput(private val limit: Int = 1_000_001) : OutputStream()
                 throw IOException("Invalid bridge response")
             }
         if (!response.optBoolean("ok", true) || !response.isNull("error"))
-            throw IOException("Bridge failed")
+            throw IOException(
+                when (response.optString("error")) {
+                    "TODO.md changed; refresh first" -> "TODO.md changed on the host"
+                    "Terminal no longer live in this project" -> "Terminal closed or moved"
+                    "Agent session changed; refresh first" -> "The conversation changed"
+                    "No project directory" -> "Set a folder for this project in Herdr"
+                    "Response too large" -> "Project snapshot exceeds 1 MB"
+                    else -> "Host rejected the request"
+                }
+            )
         return response
     }
 }

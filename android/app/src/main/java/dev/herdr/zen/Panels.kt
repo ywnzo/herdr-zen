@@ -170,12 +170,23 @@ fun TerminalPicker(vm: Workspace, modifier: Modifier) {
 fun ColumnScope.Conversation(vm: Workspace, page: Page) {
     val agent = vm.terminal?.agent.orEmpty().ifBlank { "Terminal" }
     val terminal = page == Page.Terminal
+    val ssh = vm.connection(vm.target)
+    if (terminal && ssh != null) {
+        LiveTerminal(ssh, vm.target, vm.paper, Modifier.weight(1f).fillMaxWidth())
+        return
+    }
     val screen = vm.data.screen
     val messages = vm.data.messages
     val state = remember(vm.target, page) { LazyListState() }
-    LaunchedEffect(screen, messages) {
-        if (!state.canScrollForward || state.firstVisibleItemIndex == 0)
-            state.scrollToItem(if (terminal) 0 else (messages.size - 1).coerceAtLeast(0))
+    var previousSize by remember(vm.target, page) { mutableIntStateOf(0) }
+    LaunchedEffect(messages, vm.readingEarlier) {
+        if (vm.readingEarlier) state.scrollToItem((messages.size - previousSize).coerceAtLeast(0))
+        else if (
+            previousSize == 0 ||
+                (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= previousSize - 1
+        )
+            state.scrollToItem(messages.size)
+        previousSize = messages.size
     }
     Column(
         Modifier.weight(1f)
@@ -207,6 +218,12 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                 contentPadding = PaddingValues(vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                item {
+                    if (vm.data.cursor.isNotEmpty())
+                        TextButton(enabled = !vm.busy, onClick = { vm.earlier() }) {
+                            Text("Load earlier messages")
+                        }
+                }
                 items(messages) { m ->
                     if (m.kind == "tools") {
                         var expanded by remember { mutableStateOf(false) }
@@ -250,11 +267,21 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                     }
                 }
             }
-        Composer(
-            vm,
-            page,
-            if (vm.demo) "Message $agent" else "Send to ${vm.target.terminal} + Enter",
-        )
+        if (vm.readingEarlier)
+            TextButton(
+                onClick = {
+                    vm.readingEarlier = false
+                    vm.refresh()
+                }
+            ) {
+                Text("Return to live conversation")
+            }
+        else
+            Composer(
+                vm,
+                page,
+                if (vm.demo) "Message $agent" else "Send to ${vm.target.terminal} + Enter",
+            )
     }
 }
 
@@ -263,7 +290,7 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
     val key = vm.target to source
     val draft = vm.drafts[key].orEmpty()
     val task = source == Page.Todo
-    var confirm by remember(key) { mutableStateOf(false) }
+    var confirm by remember(key, vm.data.session) { mutableStateOf(false) }
     val enabled =
         draft.isNotBlank() &&
             !vm.busy &&
@@ -271,7 +298,7 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
             (vm.demo || vm.data.revision.isNotBlank())
     OutlinedTextField(
         draft,
-        { if (it.length <= 8000) vm.drafts[key] = it },
+        { if (it.length <= (if (task) 280 else 8000)) vm.drafts[key] = it },
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         maxLines = 5,
@@ -328,49 +355,7 @@ fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
         when (page) {
             Page.Todo -> {
-                val tasks = vm.data.tasks
-                var folded by remember(vm.target) { mutableStateOf(true) }
-                LazyColumn(Modifier.weight(1f)) {
-                    item {
-                        Text(
-                            "Field Notes",
-                            Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                            fontFamily = FontFamily.Serif,
-                            textAlign = TextAlign.Center,
-                            fontSize = 23.sp,
-                        )
-                    }
-                    if (tasks.isEmpty())
-                        item { Text("No tasks yet", color = colors.onSurfaceVariant) }
-                    listOf(false, true).forEach { done ->
-                        val group = tasks.filter { it.done == done }
-                        if (done && group.isNotEmpty())
-                            item {
-                                Disclosure("Completed · ${group.size}", folded, 0) {
-                                    folded = !folded
-                                }
-                            }
-                        if (!done || !folded)
-                            items(group) { task ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clickable(enabled = !vm.busy) {
-                                            vm.change("toggle", task = task)
-                                        }
-                                        .heightIn(min = 48.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(task.done, null, Modifier.padding(10.dp))
-                                    Text(
-                                        task.text,
-                                        Modifier.padding(vertical = 8.dp),
-                                        textDecoration =
-                                            if (done) TextDecoration.LineThrough else null,
-                                    )
-                                }
-                            }
-                    }
-                }
+                key(vm.target) { TaskList(vm, Modifier.weight(1f)) }
                 Composer(vm, Page.Todo, "New task")
             }
             Page.Status ->
@@ -388,7 +373,8 @@ fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
                         "${vm.data.branch.ifBlank{"No branch"}}  ·  ${vm.data.changes.size} changes"
                     )
                     Text("${vm.data.tasks.count{!it.done}} open tasks")
-                    TextButton(onClick = { vm.paper = !vm.paper }) {
+                    vm.data.usage.forEach { Text(it, color = colors.secondary) }
+                    TextButton(onClick = { vm.theme() }) {
                         Text(if (vm.paper) "Use Kiln" else "Use Paper")
                     }
                     TextButton(onClick = { vm.connecting = true }) { Text("Connect machine") }
@@ -399,22 +385,8 @@ fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
                         }
                     }
                 }
-            else -> {
-                val entries = if (page == Page.Files) vm.data.files else vm.data.changes
-                LazyColumn {
-                    if (entries.isEmpty()) item { Text("No entries") }
-                    items(entries) {
-                        SelectionContainer {
-                            Text(
-                                it,
-                                Modifier.padding(vertical = 7.dp),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                }
-            }
+            else ->
+                key(vm.target, page) { FileBrowser(vm, page, Modifier.weight(1f).fillMaxWidth()) }
         }
     }
 }

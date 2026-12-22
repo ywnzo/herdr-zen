@@ -30,6 +30,9 @@ data class Snapshot(
     val files: List<String> = emptyList(),
     val changes: List<String> = emptyList(),
     val messages: List<Message> = emptyList(),
+    val cursor: String = "",
+    val session: String = "",
+    val usage: List<String> = emptyList(),
 )
 
 fun panes(width: Int, left: Boolean, right: Boolean, zen: Boolean): Int =
@@ -75,4 +78,35 @@ fun snapshot(data: JSONObject) =
         data.optJSONArray("files").strings(),
         data.optJSONArray("changes").strings(),
         data.optJSONArray("messages").rows { Message(it.getString("kind"), it.getString("text")) },
+        data.optString("cursor"),
+        data.optString("session"),
+        data.optJSONArray("usage").strings(),
     )
+
+fun profileJson(h: Host) =
+    JSONObject()
+        .put("address", h.address)
+        .put("user", h.user)
+        .put("port", h.port)
+        .put("fingerprint", h.fingerprint)
+
+fun profile(j: JSONObject) =
+    Host(j.getString("address"), j.getInt("port"), j.getString("user"), j.getString("fingerprint"))
+
+val Host.id
+    get() = "$user@$address:$port"
+
+fun changeTasks(tasks: List<Task>, op: String, task: Task?, text: String): List<Task> =
+    when (op) {
+        "toggle" -> tasks.map { if (it == task) it.copy(done = !it.done) else it }
+        "add" -> tasks + Task((tasks.maxOfOrNull { it.line } ?: 0) + 1, text, false)
+        "edit" -> tasks.map { if (it == task) it.copy(text = text) else it }
+        "delete" -> tasks.filterNot { it == task }
+        "move" ->
+            tasks.toMutableList().apply {
+                val i = indexOf(task)
+                val j = indexOfFirst { it.line.toString() == text }
+                if (i >= 0 && j >= 0) java.util.Collections.swap(this, i, j)
+            }
+        else -> tasks
+    }

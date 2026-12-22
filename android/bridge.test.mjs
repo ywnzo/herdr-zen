@@ -40,7 +40,7 @@ if args == ['connect']:
 elif args[0] == 'read':
     assert 't1b' in args
     print('s'*90000 + 'tail')
-elif args[0] == 'send':
+elif args[0] in ('send','attach'):
     with open(os.path.join(os.environ['HOME'], 'sent'), 'w') as f: json.dump(args, f)
 else: sys.exit(1)
 `, { mode: 0o700 });
@@ -58,8 +58,42 @@ else: sys.exit(1)
       process.stdin.end(JSON.stringify({ ...selection, ...request }));
     }).then(JSON.parse);
   }
-  return { call, concurrent, home, repo, todo, sent, terminals };
+  return { call, concurrent, home, repo, todo, sent, terminals,
+    attach: (p, t) => spawnSync("python3", [bridge,"attach",p,t], options()) };
 }
+
+test("attach checks exact project and terminal before executing hc", t => {
+  const { attach, sent } = fixture(t);
+  for(const [p,a] of [["p","t3"],["q","t1b"],["p","t1b;id"]]) {
+    attach(p,a);
+    assert.ok(!existsSync(sent));
+  }
+  assert.equal(attach("p","t1b").status,0);
+  assert.deepEqual(JSON.parse(readFileSync(sent)),["attach","--history","500","--","t1b"]);
+});
+
+test("edit, swap and delete respect CRLF, notes, unrelated prose and revisions", t => {
+  const { call,todo }=fixture(t);
+  writeFileSync(todo,"# Tasks\r\n- [ ] Alpha\r\n  details\r\n- [x] Beta\r\n\r\nProse");
+  const change=(op,line,text)=>call({op,line,text,revision:call({op:"read"}).revision});
+  assert.ok(change("edit",2,"New\nbody").error);
+  assert.ok(change("edit",2,"New").ok);
+  assert.ok(change("move",2,"4").ok);
+  assert.equal(readFileSync(todo,"utf8"),"# Tasks\r\n- [x] Beta\r\n- [ ] New\r\n  details\r\n\r\nProse");
+  assert.ok(change("delete",3).ok);
+  assert.equal(readFileSync(todo,"utf8"),"# Tasks\r\n- [x] Beta\r\n\r\nProse");
+});
+
+test("only whitelisted usage fields leave host", t => {
+  const { call,home }=fixture(t);
+  const dir=join(home,".config/herdr-app");
+  mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,"shared.json"),JSON.stringify({"usage-bar.snapshot":{
+    codex:{provider:"codex",updated:Date.now()/1000,windows:[{label:"5h",used:13,private:"secret"}]},
+    claude:{provider:"claude",updated:0,windows:[{label:"5h",used:13}]}
+  }}));
+  assert.deepEqual(call({op:"read"}).usage,["Codex 5h · 87% left"]);
+});
 
 test("lists only live local panes, in virtual folder order, including chat labels", t => {
   const { call } = fixture(t);
