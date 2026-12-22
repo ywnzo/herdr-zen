@@ -21,7 +21,8 @@ export async function continueAsChat(address, cx, slot) {
     const current = term(terminal.address);
     return !cantContinue(current) && !current.parent && agentOf(current) === provider;
   };
-  async function inspect() {
+  let quickPi = false;
+  async function inspect(recheck = false) {
     const result = await hc(["get", terminal.address, "--json"]);
     if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not read the terminal session.");
     const info = JSON.parse(result.stdout);
@@ -33,7 +34,19 @@ export async function continueAsChat(address, cx, slot) {
     }
     const cwd = info.foreground?.cwd || current.cwd || "/";
     const label = (info.labels ?? current.labels)?.["herdr-chat.session"];
-    const found = exact ? await exactCodex(info) : await tuiSession(cfg, provider, info, cwd, label);
+    let found;
+    if (recheck && quickPi && !label) throw new Error("Pi changed during the switch.");
+    if (provider === "pi" && os.platform() === "linux" && label && (!recheck || quickPi)) {
+      const helper = `${appHome()}/mods/herdr-zen-chat-switch/pi-session.py`;
+      try {
+        const r = await exec("python3", ["-I", helper, info.address, String(info.pid), label,
+          recheck ? "verify" : "settings"], { timeout: 2000 });
+        if (r.code === 0) found = JSON.parse(r.stdout);
+      } catch { /* Older Core or Python unavailable: use host discovery on first lookup. */ }
+      if (recheck && !found?.start) throw new Error("Pi changed during the switch.");
+      quickPi = Boolean(found?.start);
+    }
+    if (!found) found = exact ? await exactCodex(info) : await tuiSession(cfg, provider, info, cwd, label);
     if (!found?.session || !Number.isInteger(found.pid) || found.pid <= 1 || (exact && !found.start)) {
       throw new Error("Could not verify the terminal's saved session.");
     }
@@ -42,14 +55,14 @@ export async function continueAsChat(address, cx, slot) {
   const { found, cwd, root, foreground } = await inspect();
   const chat = `c-${hexId(8)}`;
   const rollback = await replaceInCurrentTab(terminal.address, pane, {
-    chat, provider, session: found.session, afterPid: found.pid, cwd,
+    chat, provider, session: found.session, afterPid: found.pid, cwd, zenOpenedAt: Date.now(),
     ...(found.model ? { model: found.model } : {}),
     ...(found.thinking ? { thinking: found.thinking } : {}),
   }, cx, () => (!slot || focused()?.pane === slot) && valid());
 
   let check;
   try {
-    const fresh = await inspect();
+    const fresh = await inspect(true);
     check = fresh.found;
     if (fresh.root !== root || fresh.foreground !== foreground || check.pid !== found.pid || check.start !== found.start ||
       check.session !== found.session || !valid()) {

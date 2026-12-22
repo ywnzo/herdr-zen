@@ -9,6 +9,7 @@ const source = ["pane-document.js", "continue-session.js"].map(file =>
 
 function fixture(provider, failure) {
   const labels = { "herdr.space": "s", "herdr.tab": "tab" };
+  if (failure === "pi-fast") labels["herdr-chat.session"] = "/tmp/pi.jsonl";
   const terminal = { address: "t", provider, labels: { ...labels } };
   const pane = { pane: "p", tab: "tab", terminal: "t" };
   const original = { id: "p", content: { terminal: "t" }, size: 12 };
@@ -39,7 +40,11 @@ function fixture(provider, failure) {
       return { code: 0 };
     },
     tuiSession: async (_, agent, info) => resolve(info),
-    exec: async cmd => {
+    exec: async (cmd, args) => {
+      if (cmd === "python3" && failure === "pi-fast") {
+        calls.push(args.at(-1));
+        return {code:0, stdout:JSON.stringify({session:"/tmp/pi.jsonl",pid:42,start:"123",keepShell:true})};
+      }
       if (cmd === "python3") return { code: 0, stdout: JSON.stringify(resolve({ read: reads })) };
       calls.push(cmd);
       return { code: failure === "kill" ? 1 : 0 };
@@ -87,6 +92,12 @@ for (const failure of ["timeout", "legacy", "kill"]) {
     f.restored();
   });
 }
+
+test("Pi rechecks identity without reading model settings twice", async () => {
+  const f = fixture("pi", "pi-fast");
+  await f.start();
+  assert.deepEqual(f.calls, ["settings", "verify", "kill"]);
+});
 
 test("signals a verified agent only after revalidation", async () => {
   const f = fixture("pi");

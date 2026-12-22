@@ -51,14 +51,14 @@ export async function replaceInCurrentTab(address, pane, props, cx, stillValid =
     ), cx, () => focused()?.tab === pane.tab && stillValid());
     if (!swap) throw new Error("Could not switch this pane. The terminal is still running.");
     const { slot } = swap;
-    for (let attempt = 0; attempt < 30; attempt++) {
+    for (let attempt = 0; attempt < 34; attempt++) {
       const current = panes();
       if (!current.some(item => item.terminal === address) &&
         current.some(item => item.pane === slot && item.tab === pane.tab && item.mod === "herdr-zen-chat")) {
         if (focused()?.tab === pane.tab && focused()?.pane !== slot) run("pane.focus", { pane: slot });
         return rollback;
       }
-      await cx.sleep(100);
+      await cx.sleep(attempt < 4 ? 20 : 100);
     }
     throw new Error("Herdr has not confirmed the replacement. The terminal is still running.");
   } catch (error) {

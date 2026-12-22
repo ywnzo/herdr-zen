@@ -49,7 +49,7 @@ def build_switch(source, destination, license_path):
     ])
     for name in ("hostpane.js", "connection.js", "transport.js", "platform.js", "chord.js", "util.js"):
         shutil.copyfile(source.parent / "chat" / name, destination / name)
-    for name in ("pane-document.js", "pane-swap.js", "codex-session.py"):
+    for name in ("pane-document.js", "pane-swap.js", "codex-session.py", "pi-session.py"):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN / "switch-commands.js", destination / "main.js")
     shutil.copyfile(SKIN / "switch-target.js", destination / "switch-target.js")
@@ -286,7 +286,7 @@ def build(source, destination, license_path):
             shutil.copyfile(path, destination / path.name)
     shutil.copytree(source / "icons", destination / "icons")
     shutil.copyfile(license_path, destination / "LICENSE")
-    for name in ("zen-picker.js", "zen-chrome.js", "switch-target.js", "notice-key.js", "chat-cache.js", "drafts.js"):
+    for name in ("zen-picker.js", "zen-chrome.js", "switch-target.js", "notice-key.js", "chat-cache.js", "drafts.js", "history-preview.py", "preview.js"):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN.parent / "mods" / MODE / "reply-metadata.js", destination / "reply-metadata.js")
 
@@ -298,7 +298,8 @@ def build(source, destination, license_path):
          'import { Composer } from "./composer.js";\nimport { ZenPicker } from "./zen-picker.js";'
          '\nimport { zenEmpty, zenFooter } from "./zen-chrome.js";'
          '\nimport { rememberChat, takeChat } from "./chat-cache.js";'
-         '\nimport { restoreDraft, saveDraft } from "./drafts.js";'),
+         '\nimport { restoreDraft, saveDraft } from "./drafts.js";'
+         '\nimport { loadPreview, previewPanel } from "./preview.js";'),
         ("branchChip, emptyState, footerControls, planStrip", "branchChip, planStrip"),
         ("const COL_MAX = 800;", "const COL_MAX = 720;"),
         ("    const p = props() ?? {};\n    if (p.viewer) {",
@@ -322,7 +323,16 @@ def build(source, destination, license_path):
          '    if (!this.sub) try {\n'
          '      restoreDraft(localStorage, this.chat, (text, images) => this.toComposer(text, images));\n'
          '    } catch { this.flash("Could not restore the saved draft.", cx); }\n'
-         "    this.conn.start(cx);"),
+         "    this.conn.start(cx);\n"
+         "    if (!recent && !this.sub) loadPreview(this, p, cx);"),
+        ('    if (empty) {\n      // Startup notices',
+         '    if (this.zenPreview && !this.store.items.length && (!this.store.loaded || s.historyPending) && !s.dialog && s.phase === "starting") {\n'
+         '      return this.hud(root.child(previewPanel(this, t)).child(this.column(bottom)));\n'
+         '    }\n'
+         '    if (empty) {\n      // Startup notices'),
+        ('    this.store.snapshot(rec);',
+         '    this.store.snapshot(rec);\n'
+         '      if (!this.store.state.historyPending || this.store.items.length) this.zenPreview = null;'),
         ("const footer = footerControls(this, t, { width: this.colW() - 50 });",
          "const footer = zenFooter(this, t, { width: this.colW() - 50 });"),
         ("this.column(v_flex().gap(18).child(emptyState(this, t)).child(bottom)",
