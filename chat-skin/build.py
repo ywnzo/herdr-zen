@@ -286,7 +286,7 @@ def build(source, destination, license_path):
             shutil.copyfile(path, destination / path.name)
     shutil.copytree(source / "icons", destination / "icons")
     shutil.copyfile(license_path, destination / "LICENSE")
-    for name in ("zen-picker.js", "zen-chrome.js", "switch-target.js", "notice-key.js", "tool-summary.js", "chat-cache.js"):
+    for name in ("zen-picker.js", "zen-chrome.js", "switch-target.js", "notice-key.js", "chat-cache.js"):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN.parent / "mods" / MODE / "reply-metadata.js", destination / "reply-metadata.js")
 
@@ -443,24 +443,10 @@ def build(source, destination, license_path):
     patch(destination / "rows.js", [
         ("export function visible(it) {",
          'import { noticeKey } from "./notice-key.js";\n'
-         'import { workLabel } from "./tool-summary.js";\n\nexport function visible(it) {'),
-        ('export function defaultOpen(r) {\n  return r.items.some((x) => x.status === "error" || x.status === "declined");\n}',
-         'export function defaultOpen() {\n  return false;\n}'),
-        ('export function groupCards(r, open, children) {\n  return open ? r.items : r.items.filter((x) => liveSteps(x, children).length);\n}',
-         'export function groupCards(r, open) {\n  return open ? r.items : [];\n}'),
-        ('    if (group.length === 1) rows.push({ id: group[0].id, kind: "item", item: group[0] });\n'
-         '    else rows.push({ id: `g-${group[0].id}`, kind: "group", items: group });',
-         '    group.label = workLabel(group.items, rows.children);'),
-        ('      (group ??= []).push(it);\n      continue;\n    }\n    flush();',
-         '      if (!group) {\n'
-         '        group = { id: `g-${it.id}`, kind: "group", items: [] };\n'
-         '        rows.push(group);\n'
-         '      }\n'
-         '      group.items.push(it);\n'
-         '      continue;\n    }'),
-        ('  flush();\n  const working', '  const hasWorkSummary = Boolean(group);\n  flush();\n  const working'),
-        ('  if (working || state.dialog) rows.push({ id: "activity", kind: "activity" });',
-         '  if ((working && !hasWorkSummary) || state.dialog) rows.push({ id: "activity", kind: "activity" });'),
+         '\nexport function visible(it) {'),
+        # Only adjacent reasoning can fold. Each tool uses its own native item
+        # row, with the same stable ID while streaming and on history replay.
+        ('const WORK = new Set(["tool", "thinking"]);', 'const WORK = new Set(["thinking"]);'),
         ('    // An extension\'s notify that repeats an earlier one word for word (a startup\n'
          '    // warning again after a resume): the first one says it.\n'
          '    if (it.kind === "notice" && it.source === "notify") {\n'
@@ -488,17 +474,14 @@ def build(source, destination, license_path):
          '    const changed = markdown?.some((block, i) => block.text !== it.blocks[i].text);\n'
          '    it = { ...it, text: visible, blocks: changed ? markdown : undefined };\n'
          '  }\n'),
-        ('import { cardLive, defaultOpen, groupCards, groupSummary } from "./rows.js";',
-         'import { cardLive, defaultOpen, groupCards } from "./rows.js";'),
-        ('  const s = groupSummary(r.items);\n', ''),
-        ('const head = h_flex().id(`grp-${r.id}`).h(30).px(6).gap(7).items_center().rounded(8).cursor_pointer()',
-         'const head = Button.new(`grp-${r.id}`).h_flex().w_full().h(28).px(6).gap(7)\n'
+        ('const head = h_flex().id(`tool-${it.id}`).h(34).px(10).gap(8).items_center().cursor_pointer()',
+         'const head = Button.new(`tool-${it.id}`).h_flex().w_full().h(28).px(6).gap(7)\n'
          '    .justify_start().items_center().rounded(6).tab_stop(true)\n'
-         '    .accessibility_label(`${r.label}, ${open ? "expanded" : "collapsed"}`).focus(x => x.bg(t.selected))'),
-        ('    .child(div().flex_none().max_w_full().truncate().child(s.text))\n'
-         '    .when(s.ms != null && s.ms >= 1000 && !s.running, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration(s.ms))))\n'
-         '    .child(statusIcon(s.failed ? "error" : s.declined ? "declined" : s.running ? "running" : "done", t, 12));',
-         '    .child(div().flex_none().max_w_full().truncate().child(r.label));'),
+         '    .accessibility_label(`${it.name ?? "Tool"}, ${open ? "expanded" : "collapsed"}`).focus(x => x.bg(t.selected))'),
+        ('return v_flex().rounded(10).overflow_hidden().border_1()\n    .border_color(it.status',
+         'return v_flex().rounded(6).overflow_hidden()\n'
+         '    .when(open || it.status === "error" || it.status === "declined", e => e.border_1())\n'
+         '    .border_color(it.status'),
         (".gap(6).px(b.x).py(b.y).rounded(b.r).bg(t.raised)",
          ".gap(6).px(b.x).py(b.y).rounded(8).bg(t.surface)"),
     ])
