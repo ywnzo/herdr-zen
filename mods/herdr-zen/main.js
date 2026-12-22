@@ -1,12 +1,12 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import {
-  agents, checking, closeOverlay, focused, layout, nextCommand, notify,
+  agents, checking, closeOverlay, focused, layout, machines, nextCommand, notify,
   openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, theme,
 } from "herdr";
 import { launcherSummary, sidebarModel, sidebarRootActions } from "./model.js";
 import {
-  dropProject, folderRows, FOLDERS_KEY, projectPosition, projectUndo,
+  deviceSections, dropProject, FOLDERS_KEY, projectPosition, projectUndo,
   reorderProject, saveFolder, undoProjectMove,
 } from "./folders.js";
 import { Editor, loadFolders, PROJECT_COLORS, resolveColor, SESSION_COLORS } from "./editor.js";
@@ -523,43 +523,53 @@ export default class ZenSidebar extends View {
         .child(this.heading("Needs attention", t.foreground)).children(attention));
     }
 
-    const newProject = Button.new("zen-sidebar-new-project").size(24)
-      .flex_none().items_center().justify_center().rounded(4).tab_stop(true).text_color(t.muted)
-      .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
-      .accessibility_label("New project").tooltip("New project")
-      .child(icon("plus", 13, t.muted))
-      .on_click(() => { if (!this.drag.suppressClick) run("space.new"); });
-    if (narrow) root.child(h_flex().w_full().h(28).items_center().justify_center().child(newProject));
-    else root.child(this.dropRow(h_flex().id("zen-project-heading").h(28).items_center().justify_between().pr(3)
-      .child(this.heading("Projects", t.muted)).child(newProject), "root", t));
-    const rows = narrow ? view.projects.map(project => ({ depth: 0, project }))
-      : folderRows(loadFolders(), view.projects);
-    for (const row of rows) {
-      const { project, depth } = row;
-      const group = v_flex().pl(Math.min(4, depth) * 11).gap(1);
-      if (row.folder) {
-        root.child(group.child(this.dropRow(this.folderRow(row, t), row.key, t)));
-        continue;
-      }
-      const projectRow = this.projectRow(project, narrow, t);
-      group.child(narrow ? projectRow : this.dropRow(projectRow, row.key, t, project.space.id));
-      if (narrow || !project.space.active) {
+    const sections = deviceSections(loadFolders(), view.projects, machines(), narrow);
+    const grouped = sections.length > 1;
+    for (const { machine, rows } of sections) {
+      const title = grouped ? machine ?? "This computer" : "Projects";
+      const key = `device:${machine ?? ""}`;
+      const action = grouped ? `New project on ${title}` : "New project";
+      const newProject = Button.new(`zen-sidebar-new-project-${key}`).size(24)
+        .flex_none().items_center().justify_center().rounded(4).tab_stop(true).text_color(t.muted)
+        .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
+        .accessibility_label(action).tooltip(action)
+        .child(icon("plus", 13, t.muted))
+        .on_click(() => { if (!this.drag.suppressClick) run("space.new", { machine: machine ?? "" }); });
+      const heading = h_flex().id(`zen-project-heading-${key}`).w_full().h(28).flex_none().items_center()
+        .when(narrow && !grouped, el => el.justify_center())
+        .when(!narrow, el => el.pl(8).pr(3).gap(7))
+        .when(grouped && !narrow, el => el.child(icon(machine ? "server" : "monitor", 13, t.dim)))
+        .when(grouped || !narrow, el => el.child(label(title).text_size(11.5).font_semibold().text_color(t.muted)))
+        .child(newProject);
+      if (machine) root.child(div().h(8).flex_none());
+      root.child(narrow ? heading : this.dropRow(heading, key, t));
+      for (const row of rows) {
+        const { project, depth } = row;
+        const group = v_flex().pl(Math.min(4, depth) * 11).gap(1);
+        if (row.folder) {
+          root.child(group.child(this.dropRow(this.folderRow(row, t), row.key, t)));
+          continue;
+        }
+        const projectRow = this.projectRow(project, narrow, t);
+        group.child(narrow ? projectRow : this.dropRow(projectRow, row.key, t, project.space.id));
+        if (narrow || !project.space.active) {
+          root.child(group);
+          continue;
+        }
+        const showingIdle = showIdle(project.space.id);
+        const idleCount = showingIdle
+          ? project.visible.filter(agent => agent.status === "idle" && !agent.focused).length
+          : project.hiddenIdle;
+        group.child(v_flex().pl(15).gap(1)
+          .children(project.visible.map(agent => this.agentRow(agent, project.space, false, t)))
+          .when(idleCount > 0, el => el.child(Button.new("zen-toggle-idle").h_flex()
+            .w_full().h(25).px(8).gap(5).items_center().justify_start().rounded(6)
+            .text_color(t.muted).hover(row => row.bg(t.hover).text_color(t.foreground))
+            .child(label(showingIdle ? "Hide idle" : `Idle (${idleCount})`).text_size(11.5))
+            .child(icon(showingIdle ? "chevron-down" : "chevron-right", 12, t.dim))
+            .on_click(() => toggleIdle(project.space.id)))));
         root.child(group);
-        continue;
       }
-      const showingIdle = showIdle(project.space.id);
-      const idleCount = showingIdle
-        ? project.visible.filter(agent => agent.status === "idle" && !agent.focused).length
-        : project.hiddenIdle;
-      group.child(v_flex().pl(15).gap(1)
-        .children(project.visible.map(agent => this.agentRow(agent, project.space, false, t)))
-        .when(idleCount > 0, el => el.child(Button.new("zen-toggle-idle").h_flex()
-          .w_full().h(25).px(8).gap(5).items_center().justify_start().rounded(6)
-          .text_color(t.muted).hover(row => row.bg(t.hover).text_color(t.foreground))
-          .child(label(showingIdle ? "Hide idle" : `Idle (${idleCount})`).text_size(11.5))
-          .child(icon(showingIdle ? "chevron-down" : "chevron-right", 12, t.dim))
-          .on_click(() => toggleIdle(project.space.id)))));
-      root.child(group);
     }
     return root;
   }

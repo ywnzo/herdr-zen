@@ -9,19 +9,20 @@ export function folderRows(tree, projects) {
   const byKey = new Map(projects.map(project => [`space:${project.space.id}`, project]));
   const seen = new Set();
   const result = [];
-  function visit(key, depth, visible) {
+  function visit(key, depth, visible, machine = null) {
+    const project = byKey.get(key);
+    if (project && (project.space.machine ?? null) !== machine) return;
     if (seen.has(key)) return;
     seen.add(key);
     if (key.startsWith("machine:")) {
-      for (const child of tree.children[key] ?? []) visit(child, depth, visible);
+      for (const child of tree.children[key] ?? []) visit(child, depth, visible, key.slice(8));
       return;
     }
-    const project = byKey.get(key);
     if (project && visible) result.push({ key, depth, project });
     const folder = key.startsWith("folder:") ? tree.folders[key.slice(7)] : null;
     if (!folder) return;
-    if (visible) result.push({ key, depth, folder });
-    for (const child of tree.children[key] ?? []) visit(child, depth + 1, visible && !folder.folded);
+    if (visible) result.push({ key, depth, folder, machine });
+    for (const child of tree.children[key] ?? []) visit(child, depth + 1, visible && !folder.folded, machine);
   }
 
   for (const key of tree.children.root ?? []) visit(key, 0, true);
@@ -29,8 +30,23 @@ export function folderRows(tree, projects) {
     if (key.startsWith("machine:")) visit(key, 0, true);
   }
   for (const id of Object.keys(tree.folders)) visit(`folder:${id}`, 0, true);
-  for (const key of byKey.keys()) visit(key, 0, true);
+  for (const [key, project] of byKey) visit(key, 0, true, project.space.machine);
   return result;
+}
+
+export function deviceSections(tree, projects, devices, narrow) {
+  const groups = new Map([[null, []]]);
+  for (const { name } of devices) if (name) groups.set(name, []);
+  for (const { space } of projects) if (space.machine) groups.set(space.machine, []);
+  const rows = narrow
+    ? projects.map(project => ({ key: `space:${project.space.id}`, depth: 0, project }))
+    : folderRows(tree, projects);
+  for (const row of rows) {
+    const machine = row.project?.space.machine ?? row.machine ?? null;
+    // Ignore cached folders of removed devices.
+    groups.get(machine)?.push(row);
+  }
+  return Array.from(groups, ([machine, rows]) => ({ machine, rows }));
 }
 
 export function saveFolder(tree, id, fields, parentId = null, machine = null) {
@@ -126,7 +142,8 @@ export function dropProject(tree, spaces, id, target, side) {
   const project = spaces.find(space => space.id === id);
   const key = `space:${id}`;
   if (!project || key === target) return tree;
-  if (target === "root") return moveProject(tree, project, null);
+  if (target.startsWith("device:") && target.slice(7) !== (project.machine ?? "")) return tree;
+  if (target.startsWith("device:") || target === "root") return moveProject(tree, project, null);
   if (target.startsWith("folder:")) return moveProject(tree, project, target.slice(7));
 
   const neighbor = spaces.find(space => `space:${space.id}` === target);

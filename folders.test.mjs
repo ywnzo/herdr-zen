@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./mods/herdr-zen/folder-project.js";
-import { folderRows, saveFolder, deleteFolder, moveProject, foldersFor, projectPosition, reorderProject, dropProject, projectUndo, undoProjectMove } from "./mods/herdr-zen/folders.js";
+import { deviceSections, folderRows, saveFolder, deleteFolder, moveProject, foldersFor, projectPosition, reorderProject, dropProject, projectUndo, undoProjectMove } from "./mods/herdr-zen/folders.js";
 
 const tree = {
   version: 1,
@@ -38,6 +38,23 @@ test("adding to a nested folder opens its ancestors without touching other proje
   assert.equal(next.folders.child.folded, false);
   assert.equal(next.folders.remote.folded, false);
   assert.equal(placeNewFolderProject(folded, { id: "wrong", machine: null }, "child"), folded);
+});
+
+test("device sections keep loose projects and folded folders on their own machines", () => {
+  const devices = [{ name: null }, { name: "server" }, { name: "lab" }];
+  const mixed = [{ space: { id: "lab/a", machine: "lab" } }, ...projects];
+  const grouped = narrow => deviceSections(saveFolder(tree, "remote", { folded: true }), mixed, devices, narrow)
+    .map(({ machine, rows }) => [machine, rows.map(row => row.key)]);
+  assert.deepEqual(grouped(false), [[null, ["folder:local","space:a","space:c"]], ["server", ["folder:remote"]], ["lab", ["space:lab/a"]]]);
+  assert.deepEqual(grouped(true), [[null, ["space:a","space:c"]], ["server", ["space:server/b"]], ["lab", ["space:lab/a"]]]);
+  assert.deepEqual(deviceSections(tree, [], devices, false).map(s => s.machine), [null, "server", "lab"]);
+});
+
+test("device headings accept drops only from their own projects", () => {
+  const spaces = projects.map(p => p.space);
+  assert.equal(dropProject(tree, spaces, "a", "device:server", "into"), tree);
+  assert.equal(dropProject(tree, spaces, "server/b", "device:", "into"), tree);
+  assert.ok(dropProject(tree, spaces, "server/b", "device:server", "into").children["machine:server"].includes("space:server/b"));
 });
 
 test("shares nested folders and keeps every live workspace reachable", () => {
