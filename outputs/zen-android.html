@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Herdr Zen · Android study</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --desk: #191816;
+      --bg: #0b0b0b;
+      --panel: #131313;
+      --raised: #1a1a1a;
+      --ink: #f5efe3;
+      --dim: #a89984;
+      --line: #302b26;
+      --accent: #e6b99d;
+      --tint: #3b2d26;
+      --green: #90b99f;
+      --blue: #8faac5;
+    }
+    .paper {
+      color-scheme: light;
+      --desk: #e9e9e5;
+      --bg: #fff;
+      --panel: #fafaf9;
+      --raised: #f1f1ee;
+      --ink: #1b1b1e;
+      --dim: #69696b;
+      --line: #dededb;
+      --accent: #1f62d0;
+      --tint: #e4ecfc;
+      --green: #307050;
+      --blue: #425fa0;
+    }
+    body {
+      margin: 0;
+      background: var(--desk);
+      color: var(--ink);
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      min-height: 48px;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      text-align: left;
+      gap: 12px;
+      padding: 0 12px;
+      border-radius: 12px;
+    }
+    button:active,
+    button:hover {
+      background: var(--raised);
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    svg {
+      width: 21px;
+      height: 21px;
+      flex: none;
+      vertical-align: middle;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    header,
+    main {
+      max-width: 1260px;
+      margin: auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    header {
+      height: 92px;
+      gap: 14px;
+    }
+    header strong {
+      font:
+        26px Georgia,
+        serif;
+    }
+    header span,
+    small {
+      font-size: 13px;
+      color: var(--dim);
+    }
+    .end {
+      margin-left: auto;
+    }
+    .themes {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .themes [aria-pressed="true"] {
+      background: var(--bg);
+      color: var(--accent);
+    }
+    article {
+      flex: 1;
+      min-width: 0;
+      height: clamp(670px, calc(100dvh - 126px), 860px);
+      border: 6px solid #363532;
+      box-shadow: 0 12px 30px #0002;
+      border-radius: 36px;
+      overflow: hidden;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+    }
+    .bar,
+    .top,
+    .row,
+    form {
+      display: flex;
+      align-items: center;
+    }
+    .bar {
+      padding: 9px 22px 4px;
+      font-size: 12px;
+      font-weight: 600;
+      gap: 6px;
+    }
+    .bar svg {
+      width: 16px;
+      height: 16px;
+    }
+    .top {
+      padding: 4px 10px 6px 20px;
+      gap: 6px;
+    }
+    .top .name {
+      font:
+        23px Georgia,
+        serif;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .top small {
+      display: block;
+      font-size: 12px;
+      margin-top: 3px;
+    }
+    .top > div {
+      min-width: 0;
+    }
+    .icon {
+      width: 48px;
+      justify-content: center;
+      flex: none;
+      padding: 0;
+    }
+    .icon svg {
+      width: 22px;
+      height: 22px;
+    }
+    section {
+      overflow: auto;
+      overscroll-behavior: contain;
+      flex: 1;
+      padding: 0 12px 14px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
+    }
+    nav {
+      display: flex;
+      background: var(--panel);
+      padding: 6px 6px 0;
+    }
+    nav button {
+      flex: 1;
+      justify-content: center;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 12px;
+      min-height: 57px;
+      color: var(--dim);
+      padding: 0;
+    }
+    nav b {
+      border-radius: 24px;
+      padding: 4px 17px;
+    }
+    nav [aria-current] {
+      color: var(--accent);
+    }
+    nav [aria-current] b {
+      background: var(--tint);
+    }
+    .gesture {
+      background: var(--panel);
+      padding: 11px 0 8px;
+    }
+    .gesture:after {
+      content: "";
+      display: block;
+      margin: auto;
+      width: 110px;
+      height: 4px;
+      border-radius: 3px;
+      background: var(--ink);
+      opacity: 0.7;
+    }
+    .line {
+      border-top: 1px solid var(--line);
+      margin: 14px 8px;
+    }
+    .wide {
+      width: 100%;
+    }
+    .device {
+      color: var(--accent);
+      font-weight: 550;
+      margin-top: 6px;
+    }
+    .folder {
+      color: var(--dim);
+    }
+    .folder svg:last-child,
+    .device svg:last-child {
+      margin-left: auto;
+      width: 17px;
+    }
+    .closed {
+      transform: rotate(-90deg);
+    }
+    .project {
+      padding: 9px 12px 9px 28px;
+    }
+    .project.selected {
+      background: var(--tint);
+    }
+    .project small {
+      display: block;
+      margin-top: 2px;
+      font-size: 12px;
+    }
+    .project > span:first-child {
+      width: 24px;
+      text-align: center;
+    }
+    .project .end {
+      font-size: 12px;
+      color: var(--dim);
+    }
+    .ok {
+      color: var(--green);
+    }
+    .hot {
+      color: var(--accent);
+    }
+    .cool {
+      color: var(--blue);
+    }
+    .muted {
+      color: var(--dim);
+    }
+    .chat {
+      padding: 14px 20px;
+      overflow-wrap: anywhere;
+    }
+    .bubble {
+      margin: 8px 0 22px auto;
+      background: var(--raised);
+      border-radius: 18px 18px 4px 18px;
+      max-width: 89%;
+      padding: 12px 16px;
+    }
+    .chat p {
+      line-height: 1.6;
+      margin: 13px 0;
+    }
+    .tools {
+      font-size: 13px;
+      color: var(--dim);
+      padding: 0;
+      gap: 8px;
+    }
+    .tools svg {
+      width: 17px;
+    }
+    .time {
+      font-size: 12px;
+      color: var(--dim);
+      margin: 14px 0 30px;
+    }
+    form {
+      margin: 4px 12px 12px;
+      background: var(--raised);
+      border-radius: 22px;
+      padding-left: 16px;
+    }
+    input {
+      flex: 1;
+      width: 0;
+    }
+    input::placeholder {
+      color: var(--dim);
+    }
+    form button {
+      color: var(--accent);
+    }
+    pre,
+    code {
+      font:
+        13px/1.7 ui-monospace,
+        monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      margin: 0;
+    }
+    .terminal {
+      padding: 20px;
+    }
+    .notes {
+      text-align: center;
+      padding: 22px 0 16px;
+    }
+    .notes h1 {
+      font:
+        32px Georgia,
+        serif;
+      margin: 4px 0 7px;
+    }
+    .notes svg,
+    header > svg {
+      width: 40px;
+      height: 30px;
+      color: var(--accent);
+      stroke-width: 1.1;
+    }
+    .category {
+      font-size: 14px;
+      color: var(--accent);
+      margin-top: 12px;
+    }
+    .category svg {
+      width: 16px;
+    }
+    .task {
+      padding: 10px 12px;
+      align-items: start;
+      overflow-wrap: anywhere;
+    }
+    .task svg {
+      width: 19px;
+      color: var(--dim);
+      margin-top: 2px;
+    }
+    .done {
+      color: var(--dim);
+      text-decoration: line-through;
+    }
+    .done svg {
+      color: var(--green);
+    }
+    .row {
+      justify-content: space-between;
+      margin: 18px 10px;
+      gap: 10px;
+    }
+    .meter {
+      margin: 0 10px 24px;
+      background: var(--raised);
+      height: 5px;
+    }
+    .meter div {
+      background: var(--accent);
+      height: 100%;
+    }
+    .status h2 {
+      font:
+        22px Georgia,
+        serif;
+      margin: 26px 10px 12px;
+    }
+    .status small {
+      margin: 10px;
+      display: block;
+    }
+    @media (max-width: 1050px) {
+      header,
+      main {
+        max-width: 490px;
+        padding: 0 14px;
+      }
+      article:not(:first-child),
+      header span {
+        display: none;
+      }
+      header {
+        height: 70px;
+      }
+      article {
+        height: calc(100dvh - 86px);
+      }
+    }
+    @media (max-width: 540px) {
+      main {
+        max-width: none;
+        padding: 0;
+      }
+      header,
+      .bar,
+      .gesture {
+        display: none;
+      }
+      article {
+        height: 100dvh;
+        border: 0;
+        border-radius: 0;
+        padding-top: max(8px, env(safe-area-inset-top));
+      }
+      nav {
+        padding-bottom: max(8px, env(safe-area-inset-bottom));
+      }
+    }
+  </style>
+  <header>
+    <svg viewBox="0 0 40 30">
+      <path
+        d="M2 25a18 18 0 0 1 36 0M6 25a14 14 0 0 1 28 0M10 25a10 10 0 0 1 20 0M14 25a6 6 0 0 1 12 0"
+      /></svg
+    ><strong>Herdr Zen</strong><span>Android · Interactive study</span>
+    <div class="themes end"></div>
+  </header>
+  <main>
+    <article></article>
+    <article></article>
+    <article></article>
+  </main>
+  <script>
+    const paths = {
+      Projects: "M2 7V5q0-1 1-1h6l3 3h9q1 0 1 1v11H2zM2 10h20",
+      Chat: "M4 3h16q2 0 2 2v12q0 2-2 2H9l-6 3V5q0-2 1-2zM8 9h9M8 13h6",
+      Todo: "M20 12v8H4V4h11M9 10l4 4 9-10",
+      Status: "M2 12h5l3-9 4 18 3-9h5",
+      terminal: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
+      down: "M6 9l6 6 6-6",
+      pc: "M3 4h18v13H3zM12 17v4M8 21h8",
+      server: "M3 4h18v7H3zM3 13h18v7H3zM7 7h1m-1 9h1",
+      sun: "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+      moon: "M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12z",
+      plus: "M12 5v14M5 12h14",
+      send: "M12 20V4m-7 7 7-7 7 7",
+      box: "M4 4h16v16H4z",
+      tick: "M4 4h16v16H4zM8 12l3 3 5-6",
+      working: "M12 12C8 6 3 6 3 12s5 6 9 0 9-6 9 0-5 6-9 0",
+      idle: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+      ready: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
+      wifi: "M3 8q9-8 18 0M6 12q6-5 12 0M9 16q3-3 6 0M12 20h.1",
+      battery: "M2 6h18v12H2zM22 10v4M5 9h11v6H5z",
+    };
+    const icon = (name, cls = "") =>
+      `<svg aria-hidden="true" class="${cls}" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
+    const btn = (action, label, content, cls = "", attrs = "") =>
+      `<button type="button" class="${cls}" data-act="${action}" aria-label="${label}" ${attrs}>${content}</button>`;
+    const action = (a, label, i) => btn(a, label, icon(i), "icon", `title="${label}"`);
+    const esc = (s) =>
+      s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    const projects = [
+      [
+        "Herdr Zen",
+        "Pi",
+        "ready",
+        "2m",
+        "Can you check the mobile layout on small screens?",
+        "I found two issues at 360 px. The project name wrapped into the toolbar, and the keyboard covered the last task.",
+        "Both are fixed. The toolbar now keeps the controls visible, and the task list scrolls above the keyboard.",
+      ],
+      [
+        "Field journal",
+        "Claude Code",
+        "working",
+        "Now",
+        "Make the entries easier to scan.",
+        "I grouped the notes by date.",
+        "Checking how the date headings look in Paper.",
+      ],
+      [
+        "Dotfiles",
+        "Codex",
+        "idle",
+        "1h",
+        "Check the shell setup.",
+        "The aliases load correctly.",
+        "No changes needed.",
+      ],
+      [
+        "Northwind",
+        "Codex",
+        "working",
+        "Now",
+        "Check the release build.",
+        "The build finished.",
+        "Running the smoke tests now.",
+      ],
+      [
+        "Atlas API",
+        "Pi",
+        "ready",
+        "8m",
+        "Check the API tests.",
+        "The test suite finished.",
+        "All endpoints passed.",
+      ],
+      [
+        "Archive",
+        "Claude Code",
+        "idle",
+        "3h",
+        "Are the backups current?",
+        "The backup ran overnight.",
+        "The latest snapshot is verified.",
+      ],
+    ].map(([name, agent, state, time, question, first, last], i) => ({
+      name,
+      agent,
+      state,
+      time,
+      question,
+      first,
+      last,
+      messages: [],
+      commands: [],
+      tasks: (i
+        ? ["Review changes", "Run tests"]
+        : [
+            "Check spacing on small screens",
+            "Test switching with a split open",
+            "Verify SSH reconnect",
+            "Polish the Paper theme",
+            "Review app icons",
+            "Set up the Android project",
+            "Map the main screens",
+          ]
+      ).map((text, j) => ({ text, group: j < 3 ? "Android" : "Design", done: j > 4 })),
+    }));
+    const devices = [
+      ["Studio", "Development", [0, 1, 2]],
+      ["Workshop", "Servers", [3, 4, 5]],
+    ];
+    let current = 0,
+      paper = false;
+    const screens = [...document.querySelectorAll("article")].map((el, i) => ({
+      el,
+      page: ["Projects", "Chat", "Todo"][i],
+      closed: new Set(["Completed"]),
+      draft: {},
+      tools: false,
+      adding: false,
+    }));
+    function disclosure(v, key, body, cls) {
+      const open = !v.closed.has(key);
+      return btn(
+        "fold:" + key,
+        key,
+        body + icon("down", open ? "" : "closed"),
+        "wide " + cls,
+        `aria-expanded="${open}"`,
+      );
+    }
+    function projectList(v) {
+      return devices
+        .map(([name, folder, ids], i) => {
+          const title = disclosure(
+            v,
+            name,
+            icon(i ? "server" : "pc") + name + `<small>${i ? "SSH" : "Local"}</small>`,
+            "device",
+          );
+          const group = disclosure(
+            v,
+            folder,
+            icon("Projects") + folder + `<small>${ids.length}</small>`,
+            "folder",
+          );
+          const rows = ids
+            .map((id) => {
+              const p = projects[id];
+              return btn(
+                "project:" + id,
+                p.name,
+                `<span class="${{ ready: "ok", working: "hot", idle: "muted" }[p.state]}">${icon(p.state)}</span><span>${p.name}<small>${p.agent} · ${p.state}</small></span><span class="end">${p.time}</span>`,
+                "wide project " + (current === id ? "selected" : ""),
+              );
+            })
+            .join("");
+          return (
+            (i ? '<div class="line"></div>' : "") +
+            title +
+            (v.closed.has(name) ? "" : group + (v.closed.has(folder) ? "" : rows))
+          );
+        })
+        .join("");
+    }
+    function form(v, label, send) {
+      return `<form><input aria-label="${label}" placeholder="${label}" value="${esc(v.draft[current + v.page] || "")}" required autocomplete="off"><button aria-label="${send}">${icon("send")}</button></form>`;
+    }
+    function chat(v, p) {
+      return `<section class="chat"><div class="bubble">${p.question}</div><p>${p.first}</p>${btn("tools", "2 tools called", icon("terminal") + "2 tools called" + icon("down", v.tools ? "" : "closed"), "tools", `aria-expanded="${v.tools}"`)}${v.tools ? '<pre class="muted">git diff --stat\nnpm test</pre>' : ""}<p>${p.last}</p><div class="time">${p.agent} · ${p.time}</div>${p.messages.map((m) => `<div class="bubble">${esc(m)}</div>`).join("")}</section>${form(v, "Message " + p.agent, "Send sample message")}`;
+    }
+    function terminal(v, p) {
+      return `<section class="terminal"><pre><span class="ok">${p.name}</span>  <span class="cool">main</span>\n$ git status --short\n M src/main.ts\n M tests/main.test.ts\n\n$ npm test\n<span class="ok">✓</span> Project navigation\n<span class="ok">✓</span> Session restore\n<span class="ok">✓</span> Theme preferences\n\n<span class="ok">3 passed</span> · 0 failed\n\n<span class="muted">Preview shell · try pwd or git branch</span>\n${p.commands.map((s) => "$ " + esc(s) + "\n" + (s === "pwd" ? "~/projects/" + p.name : s === "git branch" ? "* main" : "Preview only · nothing executed")).join("\n")}\n<span class="hot">$ ▍</span></pre></section>${form(v, "Sample command", "Submit sample command")}`;
+    }
+    function notes(v, p) {
+      const left = p.tasks.filter((t) => !t.done).length;
+      return (
+        `<section><div class="notes">${document.querySelector("header svg").outerHTML}<h1>Field Notes</h1><small>${left} open · ${p.tasks.length - left} completed</small></div>` +
+        ["Android", "Design", "Completed"]
+          .map((group) => {
+            const tasks = p.tasks.filter((t) => (t.done ? "Completed" : t.group) === group);
+            if (!tasks.length) return "";
+            return (
+              disclosure(v, group, group + `<small>${tasks.length}</small>`, "category") +
+              (v.closed.has(group)
+                ? ""
+                : tasks
+                    .map((t) =>
+                      btn(
+                        "check:" + p.tasks.indexOf(t),
+                        esc(t.text),
+                        icon(t.done ? "tick" : "box") + `<span>${esc(t.text)}</span>`,
+                        "wide task " + (t.done ? "done" : ""),
+                        `aria-pressed="${t.done}"`,
+                      ),
+                    )
+                    .join(""))
+            );
+          })
+          .join("") +
+        "</section>" +
+        (v.adding ? form(v, "New task", "Save task") : "")
+      );
+    }
+    function status(p) {
+      const row = (a, b) => `<div class="row"><span class="muted">${a}</span><span>${b}</span></div>`;
+      return `<section class="status"><h2>Session</h2>${row("Machine", current < 3 ? "Studio · Local" : "Workshop · SSH")}${row("Agent", p.agent + " · " + p.state)}${row("Model", p.agent === "Claude Code" ? "Sonnet" : "GPT-5")}${row("Effort", "High")}<div class="line"></div><h2>Changes</h2>${row("Branch", "main")}${row("2 files", '<span class="ok">+24</span> &nbsp; −8')}<div class="line"></div><h2>Usage remaining</h2>${[
+        ["Codex", 82],
+        ["Claude", 64],
+      ]
+        .map(([agent, n]) => row(agent, n + "%") + `<div class="meter"><div style="width:${n}%"></div></div>`)
+        .join("")}<small>Sample data · No live connection</small></section>`;
+    }
+    function render(v) {
+      const p = projects[current],
+        page = v.page,
+        terminalOpen = page === "Terminal";
+      const toggle = action("theme", paper ? "Use Kiln" : "Use Paper", paper ? "moon" : "sun");
+      const controls =
+        page === "Chat" || terminalOpen
+          ? action(
+              "swap",
+              terminalOpen ? "Switch to chat" : "Switch to terminal",
+              terminalOpen ? "Chat" : "terminal",
+            )
+          : page === "Todo"
+            ? action("add", v.adding ? "Cancel task" : "Add task", v.adding ? "down" : "plus")
+            : toggle;
+      const content = {
+        Projects: () => `<section>${projectList(v)}</section>`,
+        Chat: () => chat(v, p),
+        Terminal: () => terminal(v, p),
+        Todo: () => notes(v, p),
+        Status: () => status(p),
+      };
+      v.el.innerHTML = `<div class="bar" aria-hidden="true">9:41<span class="end"></span>${icon("wifi")}${icon("battery")}</div><div class="top"><div><div class="name">${page === "Projects" ? "Projects" : p.name}</div><small>${page === "Projects" ? "2 machines · 6 projects" : page === "Chat" ? p.agent + " · " + p.state : page}</small></div><span class="end"></span>${controls}</div>${content[page]()}<nav>${["Projects", "Chat", "Todo", "Status"].map((name) => btn("page:" + name, name, `<b>${icon(name)}</b>${name}`, "", (terminalOpen ? "Chat" : page) === name ? 'aria-current="page"' : "")).join("")}</nav><div class="gesture"></div>`;
+    }
+    function refresh() {
+      document.documentElement.classList.toggle("paper", paper);
+      document.querySelector(".themes").innerHTML = ["Kiln", "Paper"]
+        .map((name, i) => btn("theme:" + name, name, name, "", `aria-pressed="${paper === !!i}"`))
+        .join("");
+      screens.forEach(render);
+    }
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      if (!b) return;
+      const [a, key] = b.dataset.act.split(":");
+      const v = screens.find((s) => s.el.contains(b));
+      const p = projects[current];
+      if (a === "theme") {
+        paper = key ? key === "Paper" : !paper;
+        refresh();
+      } else if (a === "project") {
+        current = Number(key);
+        v.page = "Chat";
+        screens.forEach((s) => (s.tools = false));
+        refresh();
+      } else if (a === "check") {
+        const t = p.tasks[key];
+        t.done = !t.done;
+        refresh();
+      } else {
+        if (a === "page") v.page = key;
+        if (a === "fold") v.closed.has(key) ? v.closed.delete(key) : v.closed.add(key);
+        if (a === "swap") v.page = v.page === "Chat" ? "Terminal" : "Chat";
+        if (a === "tools") v.tools = !v.tools;
+        if (a === "add") v.adding = !v.adding;
+        render(v);
+      }
+      if (a === "add" && v.adding) v.el.querySelector("input").focus();
+      else if (e.detail === 0) (v?.el || document).querySelector(`[data-act="${b.dataset.act}"]`)?.focus();
+    });
+    for (const v of screens) {
+      v.el.oninput = (e) => (v.draft[current + v.page] = e.target.value);
+      v.el.onsubmit = (e) => {
+        e.preventDefault();
+        const text = e.target.querySelector("input").value.trim();
+        if (!text) return;
+        const p = projects[current];
+        v.draft[current + v.page] = "";
+        if (v.page === "Todo") {
+          p.tasks.unshift({ text, group: "Android", done: false });
+          v.closed.delete("Android");
+          v.adding = false;
+          refresh();
+        } else {
+          (v.page === "Chat" ? p.messages : p.commands).push(text);
+          render(v);
+          const body = v.el.querySelector("section");
+          body.scrollTop = body.scrollHeight;
+          v.el.querySelector("input").focus();
+        }
+      };
+    }
+    refresh();
+  </script>
+</html>
