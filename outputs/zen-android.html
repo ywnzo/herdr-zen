@@ -438,18 +438,21 @@
       }
     }
   </style>
+  <link rel="stylesheet" href="zen-tablet.css" />
   <header>
     <svg viewBox="0 0 40 30">
       <path
         d="M2 25a18 18 0 0 1 36 0M6 25a14 14 0 0 1 28 0M10 25a10 10 0 0 1 20 0M14 25a6 6 0 0 1 12 0"
       /></svg
     ><strong>Herdr Zen</strong><span>Android · Interactive study</span>
-    <div class="themes end"></div>
+    <div class="end" id="sizes"></div>
+    <div class="themes"></div>
   </header>
   <main>
     <article></article>
     <article></article>
     <article></article>
+    <footer></footer>
   </main>
   <script>
     const paths = {
@@ -665,6 +668,7 @@
         .join("")}<small>Sample data · No live connection</small></section>`;
     }
     function render(v) {
+      if (tablet.active) return tablet.render(v);
       const p = projects[current],
         page = v.page,
         terminalOpen = page === "Terminal";
@@ -693,6 +697,7 @@
       document.querySelector(".themes").innerHTML = ["Kiln", "Paper"]
         .map((name, i) => btn("theme:" + name, name, name, "", `aria-pressed="${paper === !!i}"`))
         .join("");
+      tablet.layout();
       screens.forEach(render);
     }
     document.addEventListener("click", (e) => {
@@ -701,12 +706,13 @@
       const [a, key] = b.dataset.act.split(":");
       const v = screens.find((s) => s.el.contains(b));
       const p = projects[current];
+      if (tablet.handle(a, key, v)) return;
       if (a === "theme") {
         paper = key ? key === "Paper" : !paper;
         refresh();
       } else if (a === "project") {
         current = Number(key);
-        v.page = "Chat";
+        if (!tablet.active) v.page = "Chat";
         screens.forEach((s) => (s.tools = false));
         refresh();
       } else if (a === "check") {
@@ -716,7 +722,10 @@
       } else {
         if (a === "page") v.page = key;
         if (a === "fold") v.closed.has(key) ? v.closed.delete(key) : v.closed.add(key);
-        if (a === "swap") v.page = v.page === "Chat" ? "Terminal" : "Chat";
+        if (a === "swap") {
+          v.page = v.page === "Chat" ? "Terminal" : "Chat";
+          if (tablet.active) tablet.split = false;
+        }
         if (a === "tools") v.tools = !v.tools;
         if (a === "add") v.adding = !v.adding;
         render(v);
@@ -725,9 +734,11 @@
       else if (e.detail === 0) (v?.el || document).querySelector(`[data-act="${b.dataset.act}"]`)?.focus();
     });
     for (const v of screens) {
-      v.el.oninput = (e) => (v.draft[current + v.page] = e.target.value);
+      v.el.oninput = (e) =>
+        (v.draft[current + (e.target.closest(".secondary") ? "split" : v.page)] = e.target.value);
       v.el.onsubmit = (e) => {
         e.preventDefault();
+        if (e.target.closest(".secondary")) return tablet.submitSplit(e.target);
         const text = e.target.querySelector("input").value.trim();
         if (!text) return;
         const p = projects[current];
@@ -746,6 +757,9 @@
         }
       };
     }
+  </script>
+  <script src="zen-tablet.js"></script>
+  <script>
     refresh();
   </script>
 </html>
