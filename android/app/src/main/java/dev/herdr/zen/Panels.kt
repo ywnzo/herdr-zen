@@ -17,149 +17,217 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 
 @Composable
-private fun Disclosure(name: String, closed: Boolean, level: Int, click: () -> Unit) {
+private fun TreeHeading(
+    vm: Workspace,
+    machine: String,
+    path: String,
+    title: String,
+    count: Int,
+    level: Int,
+) {
+    val device = path.isEmpty()
+    val key = machine to path
+    val closed = vm.folded[key] == true
+    val tint = if (device) colors.primary else colors.onSurfaceVariant
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                    vm.folded[key] = !closed
+                }
+                .heightIn(min = 48.dp)
+                .padding(start = (10 + level.coerceAtMost(3) * 10).dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (device) Icons.Outlined.Dns else Icons.Outlined.Folder,
+                null,
+                Modifier.size(19.dp),
+                tint = tint,
+            )
+            Text(
+                title,
+                Modifier.weight(1f).padding(horizontal = 9.dp),
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = tint,
+            )
+            Text(count.toString(), fontSize = 12.sp, color = colors.onSurfaceVariant)
+
+            Icon(
+                if (closed) Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                else Icons.Outlined.KeyboardArrowDown,
+                if (closed) "Expand" else "Collapse",
+                Modifier.size(17.dp),
+                tint = tint,
+            )
+        }
+        if (device && !vm.demo) Manage(vm, machine)
+    }
+}
+
+@Composable
+private fun ProjectItem(vm: Workspace, machine: String, p: Project, level: Int) {
+    val selected = machine == vm.target.machine && p.id == vm.target.project
+    val t = vm.preferred(machine, p)
+    val icon =
+        when (t?.state) {
+            "working" -> Icons.Outlined.AllInclusive
+            "ready",
+            "done" -> Icons.Outlined.Adjust
+            "blocked" -> Icons.Outlined.ErrorOutline
+            else -> Icons.Outlined.RadioButtonUnchecked
+        }
     Row(
         Modifier.fillMaxWidth()
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = click)
-            .heightIn(min = 48.dp)
-            .padding(start = (level * 12 + 6).dp),
+            .clip(RoundedCornerShape(13.dp))
+            .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+            .clickable(enabled = t != null) { if (t != null) vm.select(machine, p, t) }
+            .heightIn(min = 54.dp)
+            .padding(
+                start = (12 + level.coerceAtMost(3) * 10).dp,
+                end = 10.dp,
+                top = 6.dp,
+                bottom = 6.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            if (closed) Icons.AutoMirrored.Outlined.KeyboardArrowRight
-            else Icons.Outlined.KeyboardArrowDown,
-            if (closed) "Expand $name" else "Collapse $name",
-            Modifier.size(20.dp),
-            tint = colors.onSurfaceVariant,
-        )
-        Text(
-            name,
-            Modifier.padding(horizontal = 4.dp),
-            fontSize = 14.sp,
-            color = colors.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                null,
+                Modifier.size(if (t?.state in listOf("idle", "live")) 10.dp else 19.dp),
+                tint =
+                    if (t?.state == "done" || t?.state == "ready") colors.secondary
+                    else colors.primary,
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+            Text(
+                p.name,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                t?.caption ?: "No terminal",
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (t != null && (t.updated > 0 || t.state == "working")) {
+            val m = ((System.currentTimeMillis() - t.updated) / 60000).coerceAtLeast(0)
+            Text(
+                when {
+                    t.state == "working" || m < 1 -> "Now"
+                    m < 60 -> "${m}m"
+                    m < 1440 -> "${m/60}h"
+                    else -> "${m/1440}d"
+                },
+                color = colors.onSurfaceVariant,
+                fontSize = 11.sp,
+            )
+        }
     }
 }
 
 @Composable
 fun Projects(vm: Workspace) {
-    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Title("Projects")
-        Tool("Connect machine", Icons.Outlined.Add) { vm.connecting = true }
+    val total = vm.machines.values.sumOf { it.size }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Title(
+                "Projects",
+                if (this@BoxWithConstraints.maxWidth >= 300.dp)
+                    "${vm.machines.size} ${if(vm.machines.size==1)"machine" else "machines"} · $total projects"
+                else "",
+            )
+            if (this@BoxWithConstraints.maxWidth >= 300.dp)
+                Tool(
+                    "Switch theme",
+                    if (vm.paper) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                ) {
+                    vm.theme()
+                }
+            Tool("Connect machine", Icons.Outlined.Add) { vm.connecting = true }
+        }
     }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        if (vm.demo)
+        vm.machines.toSortedMap().entries.forEachIndexed { index, (machine, projects) ->
+            val closed =
+                vm.folded
+                    .filter { it.key.first == machine && it.value }
+                    .keys
+                    .map { it.second }
+                    .toSet()
             item {
-                Text(
-                    "Demo · Connect via SSH",
-                    Modifier.fillMaxWidth().clickable { vm.connecting = true }.padding(10.dp),
-                    color = colors.primary,
-                    fontSize = 14.sp,
+                if (index > 0)
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        color = colors.outlineVariant,
+                    )
+                TreeHeading(
+                    vm,
+                    machine,
+                    "",
+                    if (vm.demo) "$machine · Demo"
+                    else machine.substringAfter("@").removeSuffix(":22"),
+                    projects.size,
+                    0,
                 )
             }
-        vm.machines.toSortedMap().forEach { (machine, projects) ->
-            val key = machine to ""
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        Disclosure(machine, vm.folded[key] == true, 0) {
-                            vm.folded[key] = vm.folded[key] != true
-                        }
-                    }
-                    if (!vm.demo) Manage(vm, machine)
+            if ("" !in closed)
+                items(treeRows(projects, closed)) { row ->
+                    if (row.project == null)
+                        TreeHeading(vm, machine, row.path, row.title, row.count, row.level)
+                    else ProjectItem(vm, machine, row.project, row.level)
                 }
-            }
-            if (vm.folded[key] != true)
-                projects
-                    .groupBy { it.folder }
-                    .forEach { (path, group) ->
-                        val folder = machine to path
-                        if (path.isNotBlank())
-                            item {
-                                Disclosure(path, vm.folded[folder] == true, 1) {
-                                    vm.folded[folder] = vm.folded[folder] != true
-                                }
-                            }
-                        if (path.isBlank() || vm.folded[folder] != true)
-                            items(group) { project ->
-                                val selected =
-                                    machine == vm.target.machine && project.id == vm.target.project
-                                val t =
-                                    if (selected) vm.terminal ?: project.terminals.firstOrNull()
-                                    else project.terminals.firstOrNull()
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .then(
-                                            if (selected) Modifier.background(colors.surfaceVariant)
-                                            else Modifier
-                                        )
-                                        .clickable(enabled = t != null) {
-                                            if (t != null) vm.select(machine, project, t)
-                                        }
-                                        .heightIn(min = 58.dp)
-                                        .padding(
-                                            start = if (path.isBlank()) 20.dp else 32.dp,
-                                            end = 8.dp,
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            project.name,
-                                            color =
-                                                if (selected) colors.primary else colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            t?.let {
-                                                it.agent.ifBlank { it.name } + "  ·  " + it.state
-                                            } ?: "No terminal",
-                                            fontSize = 12.sp,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (t != null)
-                                        Text(
-                                            if (t.state == "working") "∞" else "•",
-                                            fontSize = 20.sp,
-                                            color =
-                                                if (t.state == "idle") colors.onSurfaceVariant
-                                                else colors.secondary,
-                                        )
-                                }
-                            }
-                    }
         }
     }
 }
 
 @Composable
 fun TerminalPicker(vm: Workspace, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
+    var open by remember(vm.target) { mutableStateOf(false) }
+    val more = (vm.project?.terminals?.size ?: 0) > 1
     Box(modifier) {
-        TextButton(onClick = { open = true }) {
-            Text(
-                vm.terminal?.let { "${it.name} · ${it.address}" } ?: "Select terminal",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, false),
-            )
-            Icon(Icons.Outlined.KeyboardArrowDown, null)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(
+                enabled = more,
+                onClickLabel = "Select conversation",
+            ) {
+                open = true
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Title(vm.project?.name ?: "Select a project", vm.terminal?.caption.orEmpty())
+            if (more)
+                Icon(
+                    Icons.Outlined.KeyboardArrowDown,
+                    "Switch session",
+                    Modifier.size(18.dp),
+                    tint = colors.onSurfaceVariant,
+                )
         }
         DropdownMenu(open, { open = false }) {
             vm.project?.let { p ->
                 p.terminals.forEach { t ->
                     DropdownMenuItem(
-                        text = { Text("${t.name} · ${t.agent} · ${t.address}") },
+                        text = {
+                            Text(
+                                "${t.display} · ${t.name} · ${t.address}",
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         onClick = {
                             open = false
                             vm.select(vm.target.machine, p, t)
@@ -173,9 +241,15 @@ fun TerminalPicker(vm: Workspace, modifier: Modifier) {
 
 @Composable
 fun ColumnScope.Conversation(vm: Workspace, page: Page) {
-    val agent = vm.terminal?.agent.orEmpty().ifBlank { "Terminal" }
+    val agent = vm.terminal?.display ?: "Terminal"
     val terminal = page == Page.Terminal
     val ssh = vm.connection(vm.target)
+    if (vm.terminal == null) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("Select a project with a live session", color = colors.onSurfaceVariant)
+        }
+        return
+    }
     if (terminal && ssh != null) {
         LiveTerminal(ssh, vm.target, vm.paper, Modifier.weight(1f).fillMaxWidth())
         return
@@ -223,50 +297,91 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                 contentPadding = PaddingValues(vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item {
-                    if (vm.data.cursor.isNotEmpty())
+                if (vm.data.cursor.isNotEmpty())
+                    item {
                         TextButton(enabled = !vm.busy, onClick = { vm.earlier() }) {
                             Text("Load earlier messages")
                         }
-                }
+                    }
                 items(messages) { m ->
-                    if (m.kind == "tools") {
-                        var expanded by remember { mutableStateOf(false) }
-                        Disclosure("${m.text.lines().size} tools called", !expanded, 0) {
-                            expanded = !expanded
+                    when (m.kind) {
+                        "tools" -> {
+                            var expanded by remember(m) { mutableStateOf(false) }
+                            Row(
+                                Modifier.clickable { expanded = !expanded }.heightIn(min = 44.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Terminal,
+                                    null,
+                                    Modifier.size(17.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                                val count = m.text.lines().size
+                                Text(
+                                    if (count == 1) "1 tool called" else "$count tools called",
+                                    Modifier.padding(horizontal = 8.dp),
+                                    fontSize = 13.sp,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Icon(
+                                    if (expanded) Icons.Outlined.KeyboardArrowDown
+                                    else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    if (expanded) "Collapse" else "Expand",
+                                    Modifier.size(16.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
+                            if (expanded)
+                                SelectionContainer {
+                                    Text(
+                                        m.text,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                    )
+                                }
                         }
-                        if (expanded)
-                            Text(m.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-                    } else
-                        Column {
-                            Text(
-                                if (m.kind == "user") "You" else agent,
-                                color = colors.primary,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                            )
-                            SelectionContainer { RichChat(m.text, Modifier.padding(top = 6.dp)) }
-                        }
-                }
-                item {
-                    if (!vm.demo && messages.isEmpty()) {
-                        Text(
-                            "Live terminal · ${vm.target.terminal}",
-                            color = colors.primary,
-                            fontSize = 13.sp,
-                        )
-                        SelectionContainer {
-                            Text(
-                                screen.trim().ifBlank { "Waiting for output…" },
-                                Modifier.padding(top = 6.dp),
-                                lineHeight = 23.sp,
-                            )
-                        }
+                        "user" ->
+                            Box(
+                                Modifier.fillMaxWidth().padding(start = 32.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                SelectionContainer {
+                                    RichChat(
+                                        m.text,
+                                        Modifier.background(
+                                                colors.surfaceVariant,
+                                                RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    )
+                                }
+                            }
+                        else -> SelectionContainer { RichChat(m.text) }
                     }
                 }
+                if (!vm.demo && messages.isEmpty())
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val ready = vm.data.revision.isNotBlank() || vm.error != null
+                            Text(
+                                when {
+                                    !ready -> "Loading conversation…"
+                                    vm.data.session.isNotBlank() -> "No messages yet"
+                                    else -> "Chat history unavailable"
+                                },
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (ready)
+                                TextButton(onClick = { vm.page = Page.Terminal }) {
+                                    Text("Open terminal")
+                                }
+                        }
+                    }
             }
-        if (!vm.demo && page == Page.Chat && !vm.readingEarlier && vm.terminal != null)
-            key(vm.target) { AgentActions(vm) }
         if (vm.readingEarlier)
             TextButton(
                 onClick = {
@@ -276,12 +391,7 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
             ) {
                 Text("Return to live conversation")
             }
-        else
-            Composer(
-                vm,
-                page,
-                if (vm.demo) "Message $agent" else "Send to ${vm.target.terminal} + Enter",
-            )
+        else Composer(vm, page, "Message $agent")
     }
 }
 
@@ -304,7 +414,17 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
         maxLines = 5,
         singleLine = task,
         shape = RoundedCornerShape(18.dp),
-        colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant),
+        colors =
+            OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedContainerColor = colors.surfaceContainer,
+                focusedContainerColor = colors.surfaceContainer,
+            ),
+        leadingIcon =
+            if (vm.demo || task) null
+            else {
+                { key(vm.target) { AgentActions(vm) } }
+            },
         trailingIcon = {
             IconButton(
                 enabled = enabled,
@@ -315,7 +435,7 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
                 },
             ) {
                 Icon(
-                    if (task) Icons.Outlined.Add else Icons.AutoMirrored.Outlined.Send,
+                    if (task) Icons.Outlined.Add else Icons.Outlined.ArrowUpward,
                     if (task) "Add task" else "Send",
                 )
             }

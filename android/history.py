@@ -120,25 +120,83 @@ def _records(stream, end):
     yield 0, b"".join(reversed(pieces))
 
 
+_CONTROL = re.compile(
+    r"\s*(?:<(?:hc|subagent_notification|environment_context|turn_aborted|system-reminder|"
+    r"local-command-(?:caveat|stdout|stderr)|command-(?:name|message|args)|developer_instructions|"
+    r"user_instructions|permissions instructions|collaboration_mode|hook_context)(?:\s|>)|"
+    r"\[acp_delegate (?:completed|FAILED[^\]]*)\]|# AGENTS\.md instructions\b|"
+    r"The following is the Codex agent history added since your last approval assessment\b)",
+    re.I,
+)
+
+
+def _prompt(text):
+    # Pi may store the expanded skill before the user's Markdown.
+    text = re.sub(r'^<acp tokens="[^"]+" type="text" time="[^"]+">m\d+</acp>\r?\n?', '', text)
+    if re.match(r'^<skill name="[^"]+" location="[^"]+">\r?\n', text):
+        end = re.search(r'\n</skill>(?:\r?\n\r?\n|\s*\Z)', text)
+        text = text[end.end():] if end else ""
+    # Context and the actual prompt can share one text block.
+    text = re.sub(r"^\s*<(system-reminder|environment_context)>.*?</\1>\r?\n\r?\n", "", text, flags=re.S)
+    return "" if _CONTROL.match(text) else text
+
+
+def _reply(text):
+    # Match the desktop reply-metadata.js rules, including unfinished footers.
+    if "<oai-mem-citation>" not in text:
+        return text
+    visible, fence = [], ""
+    hidden = removed = False
+    for line in text.split("\n"):
+        if hidden:
+            if re.fullmatch(r" {0,3}</oai-mem-citation>\s*", line):
+                hidden = False
+            continue
+        marker = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        if not fence and re.fullmatch(r" {0,3}<oai-mem-citation>\s*", line):
+            hidden = removed = True
+            continue
+        visible.append(line)
+    return "\n".join(visible).rstrip() if removed else text
+
+
 def _parts(role, content):
     if role not in ("user", "assistant"):
         return []
     if isinstance(content, str):
-        return [(role, content)] if content.strip() else []
+        content = [dict(type="text", text=content)]
+    if not isinstance(content, list):
+        return []
     result, texts = [], []
-    for part in content if isinstance(content, list) else []:
+
+    def flush():
+        text = "\n".join(texts)
+        texts.clear()
+        if role == "assistant":
+            text = _reply(text)
+        if text.strip():
+            result.append((role, text))
+
+    for part in content:
         if not isinstance(part, dict):
             continue
         kind, text = part.get("type"), part.get("text")
+        if role == "user" and kind in ("tool_result", "toolResult"):
+            return []
         if kind in ("text", "Text", "input_text", "output_text") and isinstance(text, str) and text.strip():
-            texts.append(text)
+            if role == "user":
+                text = _prompt(text)
+            if text:
+                texts.append(text)
         elif role == "assistant" and kind in ("toolCall", "tool_use", "server_tool_use"):
-            if texts:
-                result.append((role, "\n".join(texts)))
-                texts.clear()
+            flush()
             result.append(_tool(part))
-    if texts:
-        result.append((role, "\n".join(texts)))
+    flush()
     return result
 
 
@@ -147,9 +205,13 @@ def _tool(part):
     return "tools", name if isinstance(name, str) and re.fullmatch(r"[\w.-]{1,96}", name) else "tool"
 
 
+def _internal(row):
+    return row.get("isMeta") or row.get("isSidechain") or row.get("isCompactSummary") or "toolUseResult" in row
+
+
 def _codex(row, pair, rollback):
     payload = row.get("payload")
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or _internal(row) or _internal(payload):
         return [], pair, rollback
     kind = payload.get("type")
     response = row.get("type") == "response_item"
@@ -157,13 +219,13 @@ def _codex(row, pair, rollback):
         return ([] if rollback else [_tool(payload)]), "", rollback
     if response and kind == "message":
         parts = _parts(payload.get("role"), payload.get("content"))
-        if parts and parts[0][0] == "user" and parts[0][1].startswith(("<environment_context>", "# AGENTS.md instructions", "<turn_aborted>")):
-            return [], pair, rollback
     elif row.get("type") == "event_msg":
         if kind == "thread_rolled_back":
             return [], "", rollback + int(payload["num_turns"])
         if kind == "item_completed":
-            item = payload.get("item") or {}
+            item = payload.get("item")
+            if not isinstance(item, dict) or _internal(item):
+                return [], pair, rollback
             role = {"UserMessage": "user", "AgentMessage": "assistant"}.get(item.get("type"))
             parts = _parts(role, item.get("content"))
         else:
@@ -194,9 +256,14 @@ def _tree(row, provider, parent):
         ancestor = row.get("logicalParentUuid")
     parent = _hash(ancestor) if ancestor else "root"
     message = row.get("message") or {}
-    if row.get("isMeta") or row.get("isCompactSummary") or not isinstance(message, dict):
+    if not isinstance(message, dict) or _internal(row) or _internal(message):
         return [], parent
-    return _parts(message.get("role"), message.get("content")), parent
+    role = message.get("role")
+    if row.get("type") != ("message" if provider == "pi" else role):
+        return [], parent
+    if role == "user" and "extension" in (row.get("source"), message.get("source")):
+        return [], parent
+    return _parts(role, message.get("content")), parent
 
 
 def _page(stream, provider, session, size, cursor):

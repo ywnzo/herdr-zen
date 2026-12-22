@@ -3,7 +3,14 @@ package dev.herdr.zen
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Terminal(val address: String, val name: String, val agent: String, val state: String)
+data class Terminal(
+    val address: String,
+    val name: String,
+    val agent: String,
+    val state: String,
+    val chat: Boolean = false,
+    val updated: Long = 0,
+)
 
 data class Project(
     val id: String,
@@ -11,6 +18,75 @@ data class Project(
     val folder: String,
     val terminals: List<Terminal>,
 )
+
+val Terminal.isAgent
+    get() =
+        chat ||
+            agent.lowercase() in
+                setOf("pi", "codex", "claude", "claude_code", "claude-code", "claude code")
+val Terminal.display
+    get() =
+        when (agent.lowercase()) {
+            "claude",
+            "claude_code",
+            "claude-code",
+            "claude code" -> "Claude Code"
+            "pi" -> "Pi"
+            "codex" -> "Codex"
+            else -> agent.ifBlank { name }.ifBlank { "Terminal" }
+        }
+val Terminal.caption
+    get() =
+        display +
+            " · " +
+            when (state) {
+                "done" -> "ready"
+                "live",
+                "" -> "connected"
+                else -> state
+            }
+
+fun Project.preferred(previous: String? = null) =
+    terminals.find { it.address == previous }
+        ?: terminals.find { it.chat }
+        ?: terminals.filter { it.isAgent }.maxByOrNull { it.updated }
+        ?: terminals.firstOrNull()
+
+data class ProjectRow(
+    val title: String,
+    val level: Int,
+    val path: String,
+    val count: Int,
+    val project: Project? = null,
+)
+
+fun treeRows(projects: List<Project>, closed: Set<String>): List<ProjectRow> = buildList {
+    val shown = mutableSetOf<String>()
+    for (p in projects) {
+        var prefix = ""
+        val parts = p.folder.split('/').filter { it.isNotBlank() }.take(64)
+        var hidden = false
+        for ((level, name) in parts.withIndex()) {
+            prefix = if (prefix == "") name else "$prefix/$name"
+            if (shown.add(prefix)) {
+                val path = prefix
+                add(
+                    ProjectRow(
+                        name,
+                        level,
+                        path,
+                        projects.count { it.folder == path || it.folder.startsWith("$path/") },
+                    )
+                )
+            }
+            if (prefix in closed) {
+                hidden = true
+                break
+            }
+        }
+        if (!hidden) add(ProjectRow(p.name, parts.size, prefix, 0, p))
+    }
+}
 
 data class Target(val machine: String, val project: String, val terminal: String) {
     fun request(op: String) =
@@ -53,19 +129,23 @@ private fun JSONArray?.strings(): List<String> =
 
 fun projects(data: JSONObject) =
     data.getJSONArray("projects").rows { p ->
-        Project(
-            p.getString("id"),
-            p.getString("name"),
-            p.optString("folder"),
+        val terminals =
             p.getJSONArray("terminals").rows {
                 Terminal(
                     it.getString("address"),
                     it.optString("name"),
                     it.optString("agent"),
                     it.optString("state"),
+                    it.optBoolean("chat"),
+                    it.optLong("updated"),
                 )
-            },
-        )
+            }
+        val id = p.getString("id")
+        val name =
+            p.optString("name").trim().ifBlank {
+                terminals.firstOrNull { it.name.isNotBlank() && it.name != it.address }?.name ?: id
+            }
+        Project(id, name, p.optString("folder"), terminals)
     }
 
 fun snapshot(data: JSONObject) =

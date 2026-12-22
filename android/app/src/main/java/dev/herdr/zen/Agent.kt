@@ -101,7 +101,8 @@ fun AgentActions(vm: Workspace, modifier: Modifier = Modifier) {
 @Composable
 private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val resolver = LocalContext.current.contentResolver
+    val resolverContext = LocalContext.current
+    val resolver = resolverContext.contentResolver
     val scope = rememberCoroutineScope()
     val key = target to Page.Chat
     val destination = "${target.machine} · ${target.project} · ${target.terminal}"
@@ -178,13 +179,14 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
         current != null && (!current.optBoolean("host") || current.optBoolean("canSend"))
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(
-            enabled = !busy && canAttach,
+            enabled = !busy && canAttach && !vm.busy,
             onClick = {
                 pickedFor = current
                 picker.launch(arrayOf("*/*"))
             },
         ) {
-            Icon(Icons.Outlined.AttachFile, "Attach a file up to 5 MiB")
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp))
+            else Icon(Icons.Outlined.AttachFile, "Attach a file up to 5 MiB")
         }
         if (permission != null) {
             IconButton(enabled = !busy, onClick = { review = current }) {
@@ -195,19 +197,15 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
                 )
             }
         }
-        Text(
-            when {
-                busy -> notice
-                notice.startsWith("Not confirmed") -> notice
-                permission != null -> "Permission requested"
-                notice.isNotEmpty() -> notice
-                current == null -> "Agent unavailable · use terminal"
-                !current.optBoolean("host") -> "Review permissions in terminal"
-                !canAttach -> "Attach when the agent is idle"
-                else -> "Attach file or image · 5 MiB max"
-            },
-            style = MaterialTheme.typography.labelMedium,
-        )
+        LaunchedEffect(notice) {
+            if (notice.isNotEmpty() && !busy)
+                android.widget.Toast.makeText(
+                        resolverContext,
+                        notice,
+                        android.widget.Toast.LENGTH_LONG,
+                    )
+                    .show()
+        }
     }
 
     review?.let { captured ->

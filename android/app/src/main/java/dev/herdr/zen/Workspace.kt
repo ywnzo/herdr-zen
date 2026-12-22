@@ -116,8 +116,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         split?.let { if (it.machine == machine && !valid(it)) split = null }
         if (target.machine == machine && !valid(target)) {
             val first = list.firstOrNull { it.terminals.isNotEmpty() }
-            target =
-                Target(machine, first?.id.orEmpty(), first?.terminals?.first()?.address.orEmpty())
+            target = Target(machine, first?.id.orEmpty(), first?.preferred()?.address.orEmpty())
             data = Snapshot()
             readingEarlier = false
             page = Page.Projects
@@ -319,7 +318,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     val terminal
         get() = project?.terminals?.firstOrNull { it.address == target.terminal }
 
+    private val lastTerminal = mutableStateMapOf<Pair<String, String>, String>()
+
+    fun preferred(machine: String, p: Project) = p.preferred(lastTerminal[machine to p.id])
+
     fun select(machine: String, p: Project, t: Terminal) {
+        lastTerminal[machine to p.id] = t.address
         val next = Target(machine, p.id, t.address)
         if (next != target) {
             readingEarlier = false
@@ -328,7 +332,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             data = if (demo) examples.getOrPut(next) { example(next) } else Snapshot()
         }
         error = null
-        page = Page.Chat
+        page = if (!demo && !t.isAgent) Page.Terminal else Page.Chat
         if (!demo) refresh(true)
     }
 
@@ -381,7 +385,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 data = Snapshot()
                 machines[id] = list
                 connecting = false
-                if (first != null) select(id, first, first.terminals.first())
+                if (first != null) select(id, first, requireNotNull(preferred(id, first)))
                 else target = Target(id, "", "")
                 page = Page.Projects
             } catch (e: Exception) {
@@ -402,6 +406,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         connections.values.forEach { it.close() }
         connections.clear()
         pins.clear()
+        lastTerminal.clear()
         split = null
         readingEarlier = false
         machines.clear()

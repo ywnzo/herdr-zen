@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc3
+# Herdr Zen for Android · 1.0.0-rc4
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -61,7 +61,7 @@ until you connect. Demo edits are temporary.
   when a live Pi, Codex or Claude session is verified. Loading earlier history
   pauses transcript updates until **Return to live conversation**. Tools show
   names, not arguments. Very large individual log records may be skipped.
-  Unverified sessions show terminal output instead. Chat confirms before
+  When history cannot be verified, open Terminal explicitly. Chat never displays raw terminal output. Chat confirms before
   pasting with `hc send` and **pressing Enter**, which may execute commands.
 - **Terminal** attaches directly with `hc attach`. Keys go straight to the
   terminal without confirmation. Use the extra key row for control sequences.
@@ -118,7 +118,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc3.apk"
+./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc4.apk"
 ```
 
 The signing script creates a private key and password on first use in

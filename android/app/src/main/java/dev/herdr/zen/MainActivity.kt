@@ -255,6 +255,67 @@ private fun App(vm: Workspace) {
                         Page.Projects -> Projects(vm)
                         Page.Chat,
                         Page.Terminal -> {
+                            val singleBar =
+                                width -
+                                    (if (showLeft) left else 0f) -
+                                    (if (showRight) right else 0f) >= 540
+                            @Composable
+                            fun PanelTools() {
+                                if (wide && !vm.demo) {
+                                    var menu by remember { mutableStateOf(false) }
+                                    Box {
+                                        Tool(
+                                            "Split terminal",
+                                            Icons.Outlined.VerticalSplit,
+                                            vm.split != null,
+                                        ) {
+                                            menu = true
+                                        }
+                                        DropdownMenu(menu, { menu = false }) {
+                                            var any = false
+                                            vm.machines.forEach { (machine, projects) ->
+                                                projects.forEach { project ->
+                                                    project.terminals.forEach { t ->
+                                                        val next =
+                                                            Target(machine, project.id, t.address)
+                                                        if (next != vm.target) {
+                                                            any = true
+                                                            DropdownMenuItem(
+                                                                text = {
+                                                                    Text(
+                                                                        "${project.name} · ${t.name} · ${t.address}\n$machine"
+                                                                    )
+                                                                },
+                                                                onClick = {
+                                                                    vm.split = next
+                                                                    vm.right = false
+                                                                    vm.sidebar = false
+                                                                    menu = false
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (!any)
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            "Open another terminal on desktop first"
+                                                        )
+                                                    },
+                                                    enabled = false,
+                                                    onClick = {},
+                                                )
+                                        }
+                                    }
+                                }
+                                listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
+                                    Tool(p.name, p.symbol(), showRight && vm.panel == p) {
+                                        panel(p)
+                                    }
+                                }
+                            }
                             Row(
                                 Modifier.fillMaxWidth().padding(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -268,13 +329,10 @@ private fun App(vm: Workspace) {
                                         vm.sidebar = !showLeft
                                         if (!wide) vm.right = false
                                     }
-                                Title(
-                                    vm.project?.name ?: "Select a project",
-                                    if (vm.demo) "Demo · ${vm.terminal?.agent}"
-                                    else vm.target.machine,
-                                )
+                                TerminalPicker(vm, Modifier.weight(1f))
                                 val other = if (page == Page.Chat) Page.Terminal else Page.Chat
                                 Tool("Switch to $other", other.symbol()) { vm.page = other }
+                                if (!vm.zen && singleBar) PanelTools()
                                 Tool(
                                     if (vm.zen) "Exit Zen Mode" else "Zen Mode",
                                     if (vm.zen) Icons.Outlined.FullscreenExit
@@ -283,70 +341,22 @@ private fun App(vm: Workspace) {
                                     vm.zen = !vm.zen
                                 }
                             }
-                            if (!vm.zen)
+
+                            if (!vm.zen && !singleBar)
                                 Row(
                                     Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    TerminalPicker(vm, Modifier.weight(1f))
-                                    if (wide && !vm.demo) {
-                                        var menu by remember { mutableStateOf(false) }
-                                        Box {
-                                            Tool(
-                                                "Split terminal",
-                                                Icons.Outlined.VerticalSplit,
-                                                vm.split != null,
-                                            ) {
-                                                menu = true
-                                            }
-                                            DropdownMenu(menu, { menu = false }) {
-                                                var any = false
-                                                vm.machines.forEach { (machine, projects) ->
-                                                    projects.forEach { project ->
-                                                        project.terminals.forEach { t ->
-                                                            val next =
-                                                                Target(
-                                                                    machine,
-                                                                    project.id,
-                                                                    t.address,
-                                                                )
-                                                            if (next != vm.target) {
-                                                                any = true
-                                                                DropdownMenuItem(
-                                                                    text = {
-                                                                        Text(
-                                                                            "${project.name} · ${t.name} · ${t.address}\n$machine"
-                                                                        )
-                                                                    },
-                                                                    onClick = {
-                                                                        vm.split = next
-                                                                        vm.right = false
-                                                                        vm.sidebar = false
-                                                                        menu = false
-                                                                    },
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                if (!any)
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                "Open another terminal on desktop first"
-                                                            )
-                                                        },
-                                                        enabled = false,
-                                                        onClick = {},
-                                                    )
-                                            }
-                                        }
-                                    }
-                                    listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
-                                        Tool(p.name, p.symbol(), showRight && vm.panel == p) {
-                                            panel(p)
-                                        }
-                                    }
+                                    Text(
+                                        vm.terminal?.name.orEmpty(),
+                                        Modifier.weight(1f).padding(start = 12.dp),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    PanelTools()
                                 }
                             val split = vm.split
                             val peer = split?.let { vm.connection(it) }

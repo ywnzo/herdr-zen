@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -38,6 +41,73 @@ private fun LazyListState.destination(y: Float, source: Task): String? {
 }
 
 @Composable
+private fun FieldNotesHeader(tasks: List<Task>) {
+    val accent = colors.primary
+    val completed = tasks.count { it.done }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(Modifier.size(40.dp, 30.dp)) {
+            val stroke = Stroke(width = 1.1.dp.toPx())
+            for (r in 6..18 step 4) {
+                val radius = r.dp.toPx()
+                drawArc(
+                    accent,
+                    180f,
+                    180f,
+                    false,
+                    topLeft = Offset(center.x - radius, 25.dp.toPx() - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = stroke,
+                )
+            }
+        }
+        Text(
+            "Field Notes",
+            Modifier.padding(top = 4.dp, bottom = 6.dp),
+            fontFamily = FontFamily.Serif,
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "${tasks.size - completed} open · $completed completed",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun TaskGroup(label: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f, fill = false),
+            color = colors.primary,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            count.toString(),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Icon(
+            if (open) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.KeyboardArrowRight,
+            if (open) "Collapse" else "Expand",
+            Modifier.size(16.dp),
+            tint = colors.primary,
+        )
+    }
+}
+
+@Composable
 fun TaskList(vm: Workspace, modifier: Modifier = Modifier): Unit =
     key(vm.target, vm.data.todoPath) {
         val tasks = vm.data.tasks
@@ -48,6 +118,7 @@ fun TaskList(vm: Workspace, modifier: Modifier = Modifier): Unit =
         var deleting by remember { mutableStateOf(false) }
         var editingPath by remember { mutableStateOf<Boolean?>(null) }
         val expanded = remember { mutableStateMapOf<String, Boolean>() }
+        val collapsed = remember { mutableStateMapOf<String, Boolean>() }
         val state = rememberLazyListState()
         var dragging by remember(vm.data.revision, enabled) { mutableStateOf<Task?>(null) }
         var pointer by remember { mutableFloatStateOf(0f) }
@@ -96,34 +167,37 @@ fun TaskList(vm: Workspace, modifier: Modifier = Modifier): Unit =
         val accent = colors.primary
         LazyColumn(modifier.fillMaxWidth().then(drag), state = state) {
             item {
-                Text(
-                    "Field Notes",
-                    Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                    fontFamily = FontFamily.Serif,
-                    textAlign = TextAlign.Center,
-                    fontSize = 23.sp,
-                )
+                FieldNotesHeader(tasks)
                 if (!vm.demo)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = { editingPath = true },
-                            enabled = !vm.busy,
-                            modifier = Modifier.weight(1f),
+                        Row(
+                            Modifier.weight(1f)
+                                .clickable(enabled = !vm.busy) { editingPath = true }
+                                .heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 vm.data.todoPath.ifEmpty { "TODO.md" },
+                                Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Icon(
                                 Icons.Outlined.Edit,
                                 "Change project TODO path",
-                                Modifier.padding(start = 6.dp).size(18.dp),
+                                Modifier.padding(start = 6.dp).size(16.dp),
+                                tint = colors.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { editingPath = false }, enabled = enabled) {
-                            Icon(Icons.Outlined.Add, null)
-                            Text("Category")
+                        IconButton(onClick = { editingPath = false }, enabled = enabled) {
+                            Icon(
+                                Icons.Outlined.CreateNewFolder,
+                                "New category",
+                                Modifier.size(20.dp),
+                                tint = if (enabled) colors.primary else LocalContentColor.current,
+                            )
                         }
                     }
             }
@@ -131,38 +205,36 @@ fun TaskList(vm: Workspace, modifier: Modifier = Modifier): Unit =
             categories.forEach { category ->
                 val members = byCategory[category].orEmpty()
                 val key = "into:$category"
+                val open = collapsed[category] != true
                 item(key) {
                     Column(
                         Modifier.fillMaxWidth()
                             .background(
-                                if (destination == key) colors.primaryContainer else colors.surface
+                                if (destination == key) colors.secondaryContainer
+                                else Color.Transparent
                             )
-                            .padding(12.dp)
                     ) {
-                        Text(
-                            category.ifEmpty { "Inbox" },
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        if (members.isEmpty())
+                        TaskGroup(category.ifEmpty { "Inbox" }, members.count { !it.done }, open) {
+                            collapsed[category] = open
+                        }
+                        if (open && members.isEmpty())
                             Text(
                                 if (tasks.isEmpty() && category.isEmpty()) "No tasks yet"
                                 else "Drop tasks here",
+                                Modifier.padding(bottom = 10.dp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
                     }
                 }
+                if (!open) return@forEach
                 listOf(false, true).forEach { done ->
                     val group = members.filter { it.done == done }
                     val folded = expanded[category] != true
                     if (done && group.isNotEmpty())
                         item {
-                            TextButton(onClick = { expanded[category] = folded }) {
-                                Text("Completed · ${group.size}")
-                                Icon(
-                                    if (folded) Icons.Outlined.KeyboardArrowDown
-                                    else Icons.Outlined.KeyboardArrowUp,
-                                    if (folded) "Expand" else "Collapse",
-                                )
+                            TaskGroup("Completed", group.size, !folded) {
+                                expanded[category] = folded
                             }
                         }
                     if (!done || !folded)
@@ -177,7 +249,7 @@ fun TaskList(vm: Workspace, modifier: Modifier = Modifier): Unit =
                                 categories,
                                 Modifier.background(
                                         if (dragging == task) colors.secondaryContainer
-                                        else colors.surface
+                                        else Color.Transparent
                                     )
                                     .drawBehind {
                                         if (before || after) {
@@ -255,17 +327,23 @@ private fun TaskRow(
 ) {
     val task = group[index]
     var menu by remember(task, group) { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth()) {
         Row(
             Modifier.weight(1f)
                 .toggleable(task.done, enabled, Role.Checkbox) { vm.change("toggle", task = task) }
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .heightIn(min = 48.dp)
+                .padding(top = 14.dp, bottom = 10.dp)
         ) {
-            Checkbox(task.done, null, Modifier.padding(10.dp), enabled = enabled)
+            Icon(
+                if (task.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                null,
+                Modifier.padding(top = 1.dp, end = 9.dp).size(18.dp),
+                tint = if (task.done) colors.secondary else colors.onSurfaceVariant,
+            )
             Text(
                 task.text,
-                Modifier.padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (task.done) colors.onSurfaceVariant else colors.onSurface,
                 textDecoration = if (task.done) TextDecoration.LineThrough else null,
             )
         }
@@ -273,11 +351,17 @@ private fun TaskRow(
             Icon(
                 Icons.Outlined.DragIndicator,
                 "Hold and drag to move",
+                Modifier.padding(top = 16.dp).size(16.dp),
                 tint = colors.onSurfaceVariant,
             )
         Box {
             IconButton(enabled = enabled, onClick = { menu = true }) {
-                Icon(Icons.Outlined.MoreVert, "Actions for ${task.text}")
+                Icon(
+                    Icons.Outlined.MoreHoriz,
+                    "Actions for ${task.text}",
+                    Modifier.size(18.dp),
+                    tint = if (enabled) colors.onSurfaceVariant else LocalContentColor.current,
+                )
             }
             DropdownMenu(menu && enabled, { menu = false }) {
                 DropdownMenuItem(

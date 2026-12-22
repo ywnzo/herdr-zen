@@ -57,6 +57,33 @@ test("Pi follows the active branch through invisible entries, groups calls and n
   assert.deepEqual(messages, [msg("user", "start"), msg("assistant", "plan"), msg("tools", "bash, read"), msg("assistant", text)]);
 });
 
+test("Pi keeps Markdown and branch links but not internal prompts, tool payloads or reply metadata", t => {
+  const literal = "## Answer\n\n````xml\n```\n<oai-mem-citation>\nexample\n</oai-mem-citation>\n````\n\n- **done**";
+  const { call } = fixture(t, "pi", [
+    pi("a", null, "user", "Show `<hc>`"),
+    pi("b", "a", "user", '  <hc from="t1">private</hc>'),
+    pi("c", "b", "user", [{ type: "text", text: "<system-reminder>private</system-reminder>" },
+      { type: "text", text: "**real**" }]),
+    { ...pi("d", "c", "user", "private"), toolUseResult: { stdout: "private" } },
+    { ...pi("e", "d", "user", "private"), type: "custom" },
+    pi("f", "e", "assistant", literal + "\n\n<oai-mem-citation>\nprivate"),
+    pi("g", "f", "assistant", "<oai-mem-citation>\nprivate\n</oai-mem-citation>"),
+  ]);
+  assert.deepEqual(call().messages, [msg("user", "Show `<hc>`"), msg("user", "**real**"), msg("assistant", literal)]);
+});
+
+test("Pi strips expanded skill and context headers without flattening the actual request", t => {
+  const request = "## Real request\n\n    indented code";
+  const { call } = fixture(t, "pi", [
+    pi("a", null, "user", `<skill name="review" location="/private">\nprivate\n</skill>\n\n${request}`),
+    pi("b", "a", "user", `<acp tokens="12" type="text" time="2026-01-01 01:02:03">m00001</acp>\n${request}`),
+    pi("notice", "b", "user", "[acp_delegate completed] **worker** (runId `example`, exit 0)\nprivate"),
+    { ...pi("c", "notice", "user", "private"), source: "extension" },
+    pi("d", "c", "user", "```xml\n<skill name=\"example\">\n```"),
+  ]);
+  assert.deepEqual(call().messages, [msg("user", request), msg("user", request), msg("user", "```xml\n<skill name=\"example\">\n```")]);
+});
+
 test("bounded pages across a sparse 300 MB log preserve parents, UTF-8 and offsets despite appends", t => {
   const { path, call, row } = fixture(t, "pi", []);
   truncateSync(path, 300_000_000);
@@ -125,6 +152,29 @@ test("Codex legacy events, current completed items, response mirrors, calls and 
     msg("tools", "exec_command, apply_patch"), msg("assistant", "done")]);
 });
 
+test("Codex filters controls in every representation before mirror matching and rollback", t => {
+  const event = (type, fields) => ({ type: "event_msg", payload: { type, ...fields } });
+  const response = (role, ...texts) => ({ type: "response_item", payload: { type: "message", role,
+    content: texts.map(text => ({ type: role === "user" ? "input_text" : "output_text", text })) } });
+  const answer = "~~~xml\n<oai-mem-citation>\nexample\n</oai-mem-citation>\n~~~\n\n[link](https://example.org)";
+  const { call } = fixture(t, "codex", [
+    { ...response("user", "private"), isMeta: true },
+    response("user", "  <environment_context>private</environment_context>", "# Real request"),
+    event("user_message", { message: "# Real request" }),
+    event("user_message", { message: "The following is the Codex agent history added since your last approval assessment." }),
+    event("item_completed", { item: { type: "UserMessage", content: [{ type: "text", text: "\n# AGENTS.md instructions for /private" }] } }),
+    response("user", "<subagent_notification>private</subagent_notification>"),
+    event("item_completed", { item: "malformed" }),
+    event("user_message", { message: "<system-reminder>private</system-reminder>\n\n**Keep this**" }),
+    event("agent_message", { message: answer }),
+    response("assistant", answer + "\n\n<oai-mem-citation>\nprivate\n</oai-mem-citation>"),
+    event("user_message", { message: "removed" }), event("agent_message", { message: "removed" }),
+    event("user_message", { message: "<turn_aborted>private</turn_aborted>" }),
+    event("thread_rolled_back", { num_turns: 1 }),
+  ]);
+  assert.deepEqual(call().messages, [msg("user", "# Real request"), msg("user", "**Keep this**"), msg("assistant", answer)]);
+});
+
 test("Claude requires foreground PID metadata, ignores sidechains and links through tool results", t => {
   const { call, home } = fixture(t, "claude-code", []);
   const project = join(home, ".claude/projects/example");
@@ -135,7 +185,8 @@ test("Claude requires foreground PID metadata, ignores sidechains and links thro
     turn("a", null, "user", "hello"),
     { type: "system", subtype: "compact_boundary", uuid: "compact", parentUuid: null, logicalParentUuid: "a" },
     turn("b", "compact", "assistant", [{ type: "tool_use", name: "Read", input: { token: "private" } }]),
-    turn("c", "b", "user", [{ type: "tool_result", content: "private" }]), turn("d", "c", "assistant", "done"),
+    turn("c", "b", "user", [{ type: "tool_result", content: "private" }, { type: "text", text: "private" }]),
+    turn("cmd", "c", "user", "<local-command-stdout>private</local-command-stdout>"), turn("d", "cmd", "assistant", "done"),
     { ...turn("e", "a", "assistant", "private"), isSidechain: true }, { type: "file-history-snapshot", messageId: "d" },
   ]));
   const setup = `

@@ -58,7 +58,7 @@ else: sys.exit(1)
       process.stdin.end(JSON.stringify({ ...selection, ...request }));
     }).then(JSON.parse);
   }
-  return { call, concurrent, home, repo, todo, sent, terminals,
+  return { call, concurrent, home, repo, todo, sent, terminals, docs,
     attach: (p, t) => spawnSync("python3", [bridge,"attach",p,t], options()) };
 }
 
@@ -95,11 +95,23 @@ test("only whitelisted usage fields leave host", t => {
   assert.deepEqual(call({op:"read"}).usage,["Codex 5h · 87% left"]);
 });
 
+test("automatic project titles follow terminal cwd, not the initial project folder", t => {
+  const { call, docs, terminals } = fixture(t);
+  docs["herdr-app"].spaces[1].name = "  ";
+  terminals[0].cwd = terminals[4].cwd = "/work/notes/";
+  const p = call({op:"list"}).projects[0];
+  assert.equal(p.name,"notes");
+  assert.equal(p.terminals[1].chat, true);
+  terminals[0].cwd = "";
+  terminals[4].cwd = "";
+  assert.equal(call({op:"list"}).projects[0].name,"sub");
+});
+
 test("lists only live local panes, in virtual folder order, including chat labels", t => {
   const { call } = fixture(t);
   const { projects } = call('{"op":"list"}');
   assert.deepEqual(projects.map(p => [p.id, p.name, p.folder]), [["p", "p", "A/B"], ["q", "q", ""]]);
-  assert.deepEqual(projects[0].terminals, ["t1b", "t5"].map(address => ({ address, name: "tab", agent: "pi", state: "idle" })));
+  assert.deepEqual(projects[0].terminals, ["t1b", "t5"].map(address => ({ address, name: "tab", agent: "pi", state: "idle", ...(address==="t5"?{chat:true}:{}) })));
 });
 
 test("read bounds the screen, uses project Git root not terminal cwd, and edits only real tasks", t => {

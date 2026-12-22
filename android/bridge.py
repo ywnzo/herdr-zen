@@ -119,12 +119,15 @@ def inventory():
             raise BridgeError("Ambiguous project")
         spaces[key] = space
         terminals = []
-        projects[key] = dict(id=key, name=space["name"], folder=paths.get(key, ""), terminals=terminals)
+        project = dict(id=key, name=(space.get("name") or "").strip(),
+                       folder=paths.get(key, ""), terminals=terminals)
+        projects[key] = project
         for tab in space.get("tabs", []):
             for pane in panes(tab["root"]):
                 content = pane.get("content") or {}
                 address = content.get("terminal")
-                if content.get("mod") in ("chat", "herdr-zen-chat"):
+                is_chat = content.get("mod") in ("chat", "herdr-zen-chat")
+                if is_chat:
                     matches = chats.get((content.get("props") or {}).get("chat"), [])
                     if len(matches) != 1:
                         continue
@@ -140,7 +143,19 @@ def inventory():
                 status = row.get("status") or {}
                 name = pane.get("title") or row.get("name") or tab.get("name") or address
                 agent = status.get("app") or (row.get("foreground") or {}).get("name") or ""
-                terminals.append(dict(address=address, name=name, agent=agent, state=status.get("state") or "live"))
+                terminal = dict(address=address, name=name, agent=agent, state=status.get("state") or "live")
+                if is_chat:
+                    terminal["chat"] = True
+                if row.get("status_ms"):
+                    terminal["updated"] = row["status_ms"]
+                terminals.append(terminal)
+        if not project["name"]:
+            # The stored space name is often empty: desktop derives a label from the running cwd.
+            ordered_tabs = sorted(terminals, key=lambda t: not t.get("chat"))
+            names = (Path(live[t["address"]].get("cwd") or "").name for t in ordered_tabs)
+            project["name"] = (next((n for n in names if n), "") or
+                               Path(space.get("folder") or "").name or
+                               next((t["name"] for t in terminals if t["name"] != t["address"]), key))
     ordered = [projects[k] for k in dict.fromkeys([*paths, *projects]) if k in projects]
     return ordered, spaces, owners, live
 
