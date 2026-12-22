@@ -23,4 +23,4 @@ fi
 "$tools/apksigner" sign --ks "$keys/android.p12" --ks-pass "file:$keys/password" \
     --ks-key-alias zen --v4-signing-enabled false --out "$dest" "$input"
 "$tools/apksigner" verify --verbose --print-certs "$dest"
-sha256sum "$dest"
+(cd "$(dirname "$dest")" && sha256sum "$(basename "$dest")") | tee "$dest.sha256"

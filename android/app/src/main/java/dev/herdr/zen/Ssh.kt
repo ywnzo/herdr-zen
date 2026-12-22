@@ -1,5 +1,6 @@
 package dev.herdr.zen
 
+import android.app.Application
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
@@ -28,6 +29,62 @@ data class Host(val address: String, val port: Int, val user: String, val finger
 
 private const val COMMAND = "python3 -I \"\$HOME/.local/share/herdr-zen/bridge.py\""
 internal const val CONNECT_MS = 15_000
+
+private const val BRIDGE_FILES =
+    "pi-session.py codex-session.py history-preview.py history.py files.py agent.py manage.py bridge.py"
+
+internal fun installPayload(read: (String) -> ByteArray): ByteArray {
+    val files = JSONObject()
+    for (name in BRIDGE_FILES.split(' ')) {
+        files.put(name, Base64.getEncoder().encodeToString(read(name)))
+    }
+    return files.toString().toByteArray()
+}
+
+// Only the fixed allowlist goes into the command. File contents travel over stdin.
+internal const val INSTALL_COMMAND =
+    """python3 -I -c '
+import base64, json, os, secrets, stat, sys
+if sys.version_info < (3, 10):
+    sys.exit(1)
+names = "$BRIDGE_FILES".split()
+files = json.load(sys.stdin)
+if not isinstance(files, dict) or set(files) != set(names):
+    sys.exit(1)
+data = {name: base64.b64decode(files[name], validate=True) for name in names}
+os.umask(0o077)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+folder = os.open(os.environ["HOME"], flags)
+for part in (".local", "share", "herdr-zen"):
+    try:
+        os.mkdir(part, 0o700, dir_fd=folder)
+    except FileExistsError:
+        pass
+    child = os.open(part, flags, dir_fd=folder)
+    os.close(folder)
+    folder = child
+    info = os.fstat(folder)
+    if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        sys.exit(1)
+for name in names:
+    try:
+        mode = os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode
+    except FileNotFoundError:
+        continue
+    if not stat.S_ISREG(mode):
+        sys.exit(1)
+for name in names:
+    temp = ".zen-" + secrets.token_hex(16)
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data[name])
+        os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        os.unlink(temp, dir_fd=folder)
+        raise
+print(json.dumps({"ok": True}))
+'"""
 
 internal fun attachCommand(target: Target): String {
     require(target.project.matches(Regex("[A-Za-z0-9_.-]{1,256}")))
@@ -72,6 +129,8 @@ internal class PinnedHostKeys(fingerprint: String) : HostKeyRepository {
 
 class Ssh : Closeable {
     private val session = AtomicReference<Session?>()
+    val connected: Boolean
+        get() = session.get()?.isConnected == true
 
     @Synchronized
     fun connect(host: Host, password: String, privateKey: ByteArray?) {
@@ -126,17 +185,29 @@ class Ssh : Closeable {
     }
 
     @Synchronized
+    fun install(app: Application) {
+        val payload = installPayload { name ->
+            app.assets.open("bridge/$name").use { it.readBytes() }
+        }
+        exchange(INSTALL_COMMAND, payload)
+    }
+
+    @Synchronized
     fun request(input: JSONObject): JSONObject {
-        val active =
-            session.get()?.takeIf { it.isConnected } ?: throw IOException("SSH not connected")
         val payload = input.toString().toByteArray()
         if (payload.size > 65_536) throw IOException("Bridge request too large")
+        return exchange(COMMAND, payload)
+    }
+
+    private fun exchange(command: String, payload: ByteArray): JSONObject {
+        val active =
+            session.get()?.takeIf { it.isConnected } ?: throw IOException("SSH not connected")
         // Bound the entire exchange, including channel setup and stalled SSH writes.
         val task = FutureTask {
             val channel = active.openChannel("exec") as ChannelExec
             val output = BridgeOutput()
             try {
-                channel.setCommand(COMMAND)
+                channel.setCommand(command)
                 channel.setInputStream(payload.inputStream()) // JSch sends EOF when exhausted.
                 channel.setOutputStream(output)
                 channel.connect(CONNECT_MS)
@@ -144,6 +215,11 @@ class Ssh : Closeable {
                     if (session.get() !== active || !active.isConnected)
                         throw IOException("SSH closed")
                     Thread.sleep(10)
+                }
+                if (command == INSTALL_COMMAND && channel.exitStatus != 0) {
+                    throw IOException(
+                        "Bridge install failed. Check Python 3.10+ and permissions on ~/.local/share/herdr-zen. Symlinks aren’t supported."
+                    )
                 }
                 output.result(channel.exitStatus)
             } finally {

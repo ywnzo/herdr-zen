@@ -79,6 +79,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::workspace.isInitialized) workspace.foreground = true
+    }
+
+    override fun onPause() {
+        if (::workspace.isInitialized) workspace.foreground = false
+        super.onPause()
+    }
+
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
         if (
             ::workspace.isInitialized &&
@@ -173,7 +183,7 @@ private fun App(vm: Workspace) {
                 var tick = 0
                 while (true) {
                     delay(4000)
-                    if (!vm.busy && !vm.connecting && vm.error == null) vm.refresh(++tick % 8 == 0)
+                    vm.tick(++tick % 8 == 0)
                 }
             }
     }

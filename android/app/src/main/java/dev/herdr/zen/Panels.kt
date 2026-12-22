@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.*
 private fun Disclosure(name: String, closed: Boolean, level: Int, click: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .clickable(onClick = click)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = click)
             .heightIn(min = 48.dp)
             .padding(start = (level * 12 + 6).dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -28,7 +28,7 @@ private fun Disclosure(name: String, closed: Boolean, level: Int, click: () -> U
         Icon(
             if (closed) Icons.AutoMirrored.Outlined.KeyboardArrowRight
             else Icons.Outlined.KeyboardArrowDown,
-            if (closed) "Expand" else "Collapse",
+            if (closed) "Expand $name" else "Collapse $name",
             Modifier.size(20.dp),
             tint = colors.onSurfaceVariant,
         )
@@ -65,8 +65,13 @@ fun Projects(vm: Workspace) {
         vm.machines.toSortedMap().forEach { (machine, projects) ->
             val key = machine to ""
             item {
-                Disclosure(machine, vm.folded[key] == true, 0) {
-                    vm.folded[key] = vm.folded[key] != true
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        Disclosure(machine, vm.folded[key] == true, 0) {
+                            vm.folded[key] = vm.folded[key] != true
+                        }
+                    }
+                    if (!vm.demo) Manage(vm, machine)
                 }
             }
             if (vm.folded[key] != true)
@@ -240,14 +245,7 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 14.sp,
                             )
-                            SelectionContainer {
-                                Text(
-                                    m.text,
-                                    Modifier.padding(top = 6.dp),
-                                    fontSize = 17.sp,
-                                    lineHeight = 26.sp,
-                                )
-                            }
+                            SelectionContainer { RichChat(m.text, Modifier.padding(top = 6.dp)) }
                         }
                 }
                 item {
@@ -267,6 +265,8 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                     }
                 }
             }
+        if (!vm.demo && page == Page.Chat && !vm.readingEarlier && vm.terminal != null)
+            key(vm.target) { AgentActions(vm) }
         if (vm.readingEarlier)
             TextButton(
                 onClick = {
@@ -374,11 +374,27 @@ fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
                     )
                     Text("${vm.data.tasks.count{!it.done}} open tasks")
                     vm.data.usage.forEach { Text(it, color = colors.secondary) }
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val version = remember {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }
+                    val links = androidx.compose.ui.platform.LocalUriHandler.current
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                    links.openUri("https://github.com/ywnzo/herdr-zen/releases")
+                                }
+                                .onFailure { vm.error = "No browser available" }
+                        }
+                    ) {
+                        Text("Releases · installed $version")
+                    }
                     TextButton(onClick = { vm.theme() }) {
                         Text(if (vm.paper) "Use Kiln" else "Use Paper")
                     }
                     TextButton(onClick = { vm.connecting = true }) { Text("Connect machine") }
                     if (!vm.demo) {
+                        WatchButton(vm)
                         TextButton(onClick = { vm.refresh(true) }) { Text("Refresh projects") }
                         TextButton(enabled = !vm.busy, onClick = { vm.disconnect() }) {
                             Text("Disconnect all")

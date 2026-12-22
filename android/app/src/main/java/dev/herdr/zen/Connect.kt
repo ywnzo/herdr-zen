@@ -31,6 +31,35 @@ fun Connect(vm: Workspace) {
     val scope = rememberCoroutineScope()
     var save by remember { mutableStateOf(true) }
     var reading by remember { mutableStateOf(false) }
+    var secure by remember { mutableStateOf(false) }
+    var cache by remember { mutableStateOf(false) }
+    var install by remember { mutableStateOf(false) }
+    var offline by remember { mutableStateOf<List<Pair<String, List<Message>>>?>(null) }
+    offline?.let { Offline(it) { offline = null } }
+    fun unlock(h: Host, history: Boolean) {
+        scope.launch {
+            reading = true
+            val vault = Vault(context, h)
+            try {
+                val login = vault.unlock(context)
+                if (history) {
+                    try {
+                        offline =
+                            withContext(Dispatchers.IO) {
+                                vault.history(requireNotNull(login.archive))
+                            }
+                    } finally {
+                        login.clear()
+                    }
+                } else vm.connect(login, true, install = install)
+            } catch (_: Exception) {
+                vm.error =
+                    "Could not unlock. Check enrolled biometrics or forget and save the profile again."
+            } finally {
+                reading = false
+            }
+        }
+    }
     val busy = vm.busy || reading
     val dismiss = {
         if (!busy) {
@@ -47,9 +76,7 @@ fun Connect(vm: Workspace) {
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    "Install the Zen bridge on your computer first. Verify the SSH host key there. Credentials stay in memory."
-                )
+                if (!busy) Setup(install) { install = it } else Text("Connecting securely…")
                 vm.hosts.values
                     .sortedBy { it.id }
                     .forEach { h ->
@@ -72,6 +99,17 @@ fun Connect(vm: Workspace) {
                                 Text("Forget")
                             }
                         }
+                        val vault = remember(h) { Vault(context, h) }
+                        if (vault.exists)
+                            Row {
+                                TextButton(enabled = !busy, onClick = { unlock(h, false) }) {
+                                    Text("Unlock & connect")
+                                }
+                                if (vault.cached)
+                                    TextButton(enabled = !busy, onClick = { unlock(h, true) }) {
+                                        Text("Offline")
+                                    }
+                            }
                     }
                 OutlinedTextField(
                     address,
@@ -130,6 +168,21 @@ fun Connect(vm: Workspace) {
                     Checkbox(save, if (busy) null else { checked -> save = checked })
                     Text("Remember host, user and fingerprint")
                 }
+                if (save) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(secure, if (busy) null else { checked -> secure = checked })
+                        Text("Save login with biometrics")
+                    }
+                    if (secure) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(cache, if (busy) null else { checked -> cache = checked })
+                            Text("Keep 8 recent chats offline")
+                        }
+                        Text(
+                            "Replaces any saved login and offline history for this host. Forget removes both."
+                        )
+                    }
+                }
                 vm.error?.let { Text(it, color = colors.error) }
             }
         },
@@ -167,12 +220,31 @@ fun Connect(vm: Workspace) {
                                         output.toByteArray()
                                     }
                                 }
-                            vm.connect(
-                                Host(address.trim(), port.toInt(), user.trim(), pin.trim()),
-                                password,
-                                key,
-                                save,
-                            )
+                            val host =
+                                Host(
+                                    address.trim(),
+                                    port.toInt(),
+                                    user.trim(),
+                                    pin.trim().trimEnd('='),
+                                )
+                            val login =
+                                Login(
+                                    host,
+                                    password,
+                                    key,
+                                    if (save && secure && cache) archiveKey() else null,
+                                )
+                            val blob =
+                                try {
+                                    if (save && secure) Vault(context, host).protect(context, login)
+                                    else null
+                                } catch (_: Exception) {
+                                    login.clear()
+                                    vm.error =
+                                        "Could not protect this login. Enroll a strong biometric or turn off Save login."
+                                    return@launch
+                                }
+                            vm.connect(login, save, blob, install)
                             password = ""
                         } catch (_: Exception) {
                             vm.error = "Cannot open this key. Choose a file under 64 KiB."

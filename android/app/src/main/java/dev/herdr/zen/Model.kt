@@ -17,7 +17,7 @@ data class Target(val machine: String, val project: String, val terminal: String
         JSONObject().put("op", op).put("project", project).put("terminal", terminal)
 }
 
-data class Task(val line: Int, val text: String, val done: Boolean)
+data class Task(val line: Int, val text: String, val done: Boolean, val category: String = "")
 
 data class Message(val kind: String, val text: String)
 
@@ -33,6 +33,8 @@ data class Snapshot(
     val cursor: String = "",
     val session: String = "",
     val usage: List<String> = emptyList(),
+    val categories: List<String> = emptyList(),
+    val todoPath: String = "TODO.md",
 )
 
 fun panes(width: Int, left: Boolean, right: Boolean, zen: Boolean): Int =
@@ -72,7 +74,12 @@ fun snapshot(data: JSONObject) =
         data.optString("branch"),
         data.optString("cwd"),
         data.optJSONArray("tasks").rows {
-            Task(it.getInt("line"), it.getString("text"), it.getBoolean("done"))
+            Task(
+                it.getInt("line"),
+                it.getString("text"),
+                it.getBoolean("done"),
+                it.optString("category"),
+            )
         },
         data.optString("revision"),
         data.optJSONArray("files").strings(),
@@ -81,6 +88,8 @@ fun snapshot(data: JSONObject) =
         data.optString("cursor"),
         data.optString("session"),
         data.optJSONArray("usage").strings(),
+        data.optJSONArray("categories").strings(),
+        data.optString("todoPath", "TODO.md"),
     )
 
 fun profileJson(h: Host) =

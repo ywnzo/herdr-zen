@@ -82,7 +82,162 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             }
     }
 
+    private val logins = mutableMapOf<String, Login>()
+    private val disabled = mutableSetOf<String>()
+    private val repairs = mutableSetOf<Ssh>()
+    private val retries = mutableMapOf<String, Pair<Int, Long>>()
+    var foreground = false
+    var watching by mutableStateOf(false)
+
+    private fun pathKey(t: Target) =
+        "todo:" + org.json.JSONArray(listOf(t.machine, pins[t.machine], t.project))
+
+    private fun path(t: Target) = prefs.getString(pathKey(t), "TODO.md") ?: "TODO.md"
+
+    fun todoPath(path: String) {
+        if (busy || demo) return
+        prefs.edit().putString(pathKey(target), path).apply()
+        data =
+            data.copy(todoPath = path, tasks = emptyList(), revision = "", categories = emptyList())
+        refresh(true)
+    }
+
+    suspend fun manage(machine: String, request: JSONObject): JSONObject {
+        val ssh = connections[machine] ?: error("Reconnect first")
+        val response = withContext(Dispatchers.IO) { ssh.request(request.put("op", "manage")) }
+        check(ssh === connections[machine])
+        return response
+    }
+
+    private fun replaceList(machine: String, list: List<Project>) {
+        machines[machine] = list
+        fun valid(t: Target) =
+            list.any { p -> p.id == t.project && p.terminals.any { it.address == t.terminal } }
+        split?.let { if (it.machine == machine && !valid(it)) split = null }
+        if (target.machine == machine && !valid(target)) {
+            val first = list.firstOrNull { it.terminals.isNotEmpty() }
+            target =
+                Target(machine, first?.id.orEmpty(), first?.terminals?.first()?.address.orEmpty())
+            data = Snapshot()
+            readingEarlier = false
+            page = Page.Projects
+            zen = false
+        }
+    }
+
+    private suspend fun list(ssh: Ssh) =
+        withContext(Dispatchers.IO) { projects(ssh.request(JSONObject().put("op", "list"))) }
+
+    fun reload(machine: String) {
+        val ssh = connections[machine] ?: return
+        viewModelScope.launch {
+            try {
+                gate.withLock {
+                    val entries = list(ssh)
+                    if (ssh === connections[machine]) replaceList(machine, entries)
+                }
+                if (target.machine == machine) refresh(true)
+            } catch (_: Exception) {
+                if (ssh === connections[machine]) error = "Refresh projects to check the result"
+            }
+        }
+    }
+
+    fun tick(relist: Boolean) {
+        if (demo || connecting || busy) return
+        connections.toMap().forEach { (machine, ssh) -> if (!ssh.connected) repair(machine, ssh) }
+        if (error == null && connections[target.machine]?.connected == true) refresh(relist)
+    }
+
+    private fun repair(machine: String, old: Ssh) {
+        val login = logins[machine] ?: return
+        val (count, at) = retries[machine] ?: (0 to 0L)
+        if (count >= 6) {
+            if (machine == target.machine)
+                error = "Reconnect from Machines to verify your SSH login"
+            return
+        }
+        if (android.os.SystemClock.elapsedRealtime() < at || !repairs.add(old)) return
+        viewModelScope.launch {
+            val next = Ssh()
+            try {
+                withContext(Dispatchers.IO) { next.connect(login.host, login.password, login.key) }
+                val entries = list(next)
+                if (connections[machine] !== old) return@launch
+                connections[machine] = next
+                old.close()
+                retries.remove(machine)
+                replaceList(machine, entries)
+                if (target.machine == machine) {
+                    error = null
+                    refresh(true)
+                }
+            } catch (_: Exception) {
+                if (connections[machine] === old) {
+                    retries[machine] =
+                        (count + 1) to
+                            (android.os.SystemClock.elapsedRealtime() + 1000L * retrySeconds(count))
+                    if (target.machine == machine)
+                        error = "SSH interrupted · reconnecting without resending changes"
+                }
+            } finally {
+                repairs.remove(old)
+                if (connections[machine] !== next) next.close()
+            }
+        }
+    }
+
+    suspend fun monitor(
+        previous: MutableMap<String, Map<Pair<String, String>, Terminal>>,
+        alert: () -> Unit,
+    ) {
+        for ((machine, ssh) in connections.toMap()) {
+            if (!ssh.connected) {
+                repair(machine, ssh)
+                continue
+            }
+            val entries = runCatching { list(ssh) }.getOrNull() ?: continue
+            if (ssh !== connections[machine] || !watching) continue
+            val current =
+                entries.flatMap { p -> p.terminals.map { (p.id to it.address) to it } }.toMap()
+            val old = previous.put(machine, current)
+            if (!foreground && current.any { (id, t) -> finished(old?.get(id), t) }) alert()
+        }
+    }
+
+    fun stopWatching() {
+        if (watching)
+            getApplication<Application>()
+                .stopService(android.content.Intent(getApplication(), WatchService::class.java))
+        watching = false
+        if (WatchService.owner?.get() === this) WatchService.owner = null
+    }
+
+    private suspend fun cache(t: Target, latest: Snapshot) {
+        val login = logins[t.machine] ?: return
+        val archive = login.archive ?: return
+        if (t.machine in disabled || latest.messages.isEmpty() || latest.messages == data.messages)
+            return
+        val record =
+            runCatching {
+                    withContext(Dispatchers.IO) {
+                        Vault(getApplication(), login.host).record(archive, t, latest)
+                    }
+                }
+                .getOrNull()
+        if (login === logins[t.machine] && t.machine !in disabled) record?.invoke()
+    }
+
+    private fun clearLogins() {
+        stopWatching()
+        logins.values.forEach { it.clear() }
+        logins.clear()
+        retries.clear()
+    }
+
     fun forget(h: Host) {
+        Vault(getApplication(), h).forget()
+        disabled.add(h.id)
         prefs.edit().remove("host:" + h.id).apply()
         hosts.remove(h.id)
     }
@@ -174,15 +329,19 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
         error = null
         page = Page.Chat
-        if (!demo) refresh()
+        if (!demo) refresh(true)
     }
 
-    fun connect(host: Host, password: String, key: ByteArray?, save: Boolean) {
-        if (busy) return
+    fun connect(login: Login, save: Boolean, blob: String? = null, install: Boolean = false) {
+        if (busy) {
+            login.clear()
+            return
+        }
+        val host = login.host
         val id = host.id
         val pin = host.fingerprint.trim().trimEnd('=')
         if ((pins[id] ?: hosts[id]?.fingerprint)?.let { it != pin } == true) {
-            key?.fill(0)
+            login.clear()
             error =
                 "Host fingerprint changed. Verify the key and disconnect and forget the saved profile first."
             return
@@ -194,14 +353,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             try {
                 val list =
                     withContext(Dispatchers.IO) {
-                        ssh.connect(host, password, key)
+                        ssh.connect(host, login.password, login.key)
+                        if (install) ssh.install(getApplication())
                         projects(ssh.request(JSONObject().put("op", "list")))
                     }
-                val first =
-                    list.firstOrNull { it.terminals.isNotEmpty() }
-                        ?: error(
-                            "No live terminal projects. Open a terminal in Herdr on this host."
-                        )
+                val first = list.firstOrNull { it.terminals.isNotEmpty() }
                 if (demo) {
                     machines.clear()
                     drafts.clear()
@@ -213,25 +369,34 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     hosts[id] = saved
                     prefs.edit().putString("host:" + id, profileJson(saved).toString()).apply()
                 }
+                if (blob != null) Vault(getApplication(), host).commit(blob)
+                disabled.remove(id)
+                retries.remove(id)
+                logins.put(id, login)?.clear()
                 pins[id] = pin
                 readingEarlier = false
                 connections.put(id, ssh)?.close()
                 data = Snapshot()
                 machines[id] = list
                 connecting = false
-                select(id, first, first.terminals.first())
+                if (first != null) select(id, first, first.terminals.first())
+                else target = Target(id, "", "")
                 page = Page.Projects
             } catch (e: Exception) {
                 ssh.close()
-                error = e.message ?: "Unable to connect"
+                error =
+                    if (e is java.io.IOException || e is IllegalArgumentException)
+                        e.message ?: "Unable to connect"
+                    else "SSH failed. Check the login, network and host fingerprint."
             } finally {
-                key?.fill(0)
+                if (logins[id] !== login) login.clear()
                 busy = false
             }
         }
     }
 
     fun disconnect() {
+        clearLogins()
         connections.values.forEach { it.close() }
         connections.clear()
         pins.clear()
@@ -254,7 +419,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh(relist: Boolean = false) {
-        if (!relist && gate.isLocked) return
+        if (!relist && (gate.isLocked || target.terminal.isEmpty())) return
         val selected = target
         val ssh = connections[selected.machine] ?: return
         viewModelScope.launch {
@@ -267,13 +432,21 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                                 projects(ssh.request(JSONObject().put("op", "list")))
                             }
                         if (ssh !== connections[selected.machine]) return@withLock
-                        machines[selected.machine] = list
+                        replaceList(selected.machine, list)
+                        if (target != selected || selected.terminal.isEmpty()) return@withLock
                     }
+                    if (selected.terminal.isEmpty()) return@withLock
+                    val todo = path(selected)
                     val latest =
                         withContext(Dispatchers.IO) {
-                            snapshot(ssh.request(selected.request("read")))
+                            snapshot(ssh.request(selected.request("read").put("todoPath", todo)))
                         }
-                    if (selected == target && ssh === connections[selected.machine]) {
+                    if (ssh === connections[selected.machine]) cache(selected, latest)
+                    if (
+                        selected == target &&
+                            ssh === connections[selected.machine] &&
+                            todo == path(selected)
+                    ) {
                         if (readingEarlier && latest.session == data.session) {
                             data = latest.copy(messages = data.messages, cursor = data.cursor)
                         } else {
@@ -312,7 +485,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             return
         }
         val ssh = connections[selected.machine] ?: return
-        val request = selected.request(op).put("revision", data.revision)
+        val request =
+            selected.request(op).put("revision", data.revision).put("todoPath", data.todoPath)
         if (task != null) request.put("line", task.line)
         request.put("text", text)
         if (op == "send") request.put("session", data.session)
@@ -335,6 +509,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        clearLogins()
         connections.values.forEach { it.close() }
     }
 }

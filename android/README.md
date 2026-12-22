@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0 release candidate
+# Herdr Zen for Android · 1.0.0-rc2
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -7,7 +7,9 @@ until you connect. Demo edits are temporary.
 ## Connect to a computer
 
 1. On a trusted Unix computer running Herdr Core and Herdr Desktop, open a terminal
-   project. From this checkout run:
+   project. In **Projects → + → Set up SSH** follow the steps and select **Install
+   or update the Zen bridge on connect**. This sends the APK's bundled helpers
+   over the authenticated SSH connection. Alternatively, from this checkout run:
 
    ```sh
    ./android/install-bridge.sh
@@ -31,17 +33,29 @@ until you connect. Demo edits are temporary.
    Do not copy your everyday desktop private key onto a phone. An SSH login
    grants the account's normal privileges. Keep the device locked.
    Saved profiles contain only the host, user, port and verified fingerprint.
-   Tap a profile to reconnect, then supply a password or key again. Uncheck
-   Remember to skip saving a new profile. **Forget** removes its saved details.
-   Disconnect before replacing a changed key. The app does not persist SSH
-   credentials, drafts or transcripts. **Status → Disconnect all** returns to Demo.
+   By default, supply a password or key again on each new connection. Uncheck
+   Remember to skip saving a new profile. **Save login with biometrics** uses
+   Android Keystore and requires a strong enrolled biometric to save or unlock
+   the credential. This protects the saved login, not an already open app.
+   Optionally keep the latest page (up to 250 entries) of eight recent chats
+   encrypted on device. Use **Offline** next to a saved login to read them.
+   Replacing a protected login resets its offline cache. **Forget** erases the
+   saved details and key; disconnect separately to end active connections.
+   **Status → Disconnect all** clears in-memory credentials and drafts.
+   Disconnect and forget before replacing a host key.
 
 ## Use it
 
 - Each SSH connection lists that computer's local projects, virtual folder paths
   and live terminals. Connect directly to each machine; nested SSH aliases aren't
   followed. Choose the exact terminal using the selector above the conversation.
-- **Chat** follows the latest conversation and can load earlier pages on Linux
+- Use **Manage** beside a computer to create a project in an existing absolute
+  directory, rename or close it, organize virtual folders, or launch a new shell,
+  Pi, Codex or Claude tab. Requires the desktop app running on that host,
+  `herdr-app` in the SSH PATH and the corresponding agent CLI installed.
+  Closing a project can terminate its processes. Folders are synchronized via
+  the versioned Zen document; they never move files.
+- **Chat** renders Markdown and highlighted code with copy controls. It follows the latest conversation and can load earlier pages on Linux
   when a live Pi, Codex or Claude session is verified. Loading earlier history
   pauses transcript updates until **Return to live conversation**. Tools show
   names, not arguments. Very large individual log records may be skipped.
@@ -50,18 +64,36 @@ until you connect. Demo edits are temporary.
 - **Terminal** attaches directly with `hc attach`. Keys go straight to the
   terminal without confirmation. Use the extra key row for control sequences.
   Attachment may resize the terminal seen on desktop. Leaving detaches but
-  doesn't stop the remote process. Use Reconnect to reattach. For agent
-  approvals, use the agent TUI or desktop; there is no separate permission UI.
+  doesn't stop the remote process. Use Reconnect to reattach.
+- **Review permission** and direct file/image sends require a verified local
+  Linux Herdr Chat host. Truncated or unsupported approvals must be handled
+  on desktop. For ordinary terminal sessions approve in the TUI; attaching a
+  file adds its private host path to your draft, not a direct provider upload.
+  The limit is 5 MiB. Old transfers are swept on a subsequent upload after
+  24 hours; this isn't guaranteed deletion. Don't upload secrets.
 - **Todo** adds, checks, edits, moves and deletes Markdown tasks in the configured
   project's Git root or project directory, not the terminal's current directory.
   Indented notes move or delete with a task. Desktop custom path overrides
-  aren't followed. The bridge checks the revision before replacing the file.
+  aren't followed. Tap the path to choose another project-relative TODO.md
+  under an existing directory. Create categories and long-press to drag tasks,
+  or use the task menu. The bridge checks the revision before replacing the file.
   Refresh after conflicts or timeouts. Mutations aren't retried automatically.
-- **Files** browses up to 500 entries per directory and edits existing UTF-8
+- **Files** creates, renames and deletes files with confirmation. It browses
+  up to 500 entries per directory and edits existing UTF-8
   files up to 48 KiB (64 KiB encoded request). Hidden paths, symlinks, hard
   links and common credential filenames are blocked. Only use trusted projects;
   filename filtering is not a secret scanner. **Changes** compares working
   files with HEAD. Saves are confirmed and checked against the opened revision.
+  Stage/unstage individual changes and review the entire index before committing.
+  Use standalone Git repositories only. Commits don't run hooks or sign.
+  Push and fast-forward pull target the same branch on origin and require
+  non-interactive access. Pull requires a clean working tree.
+- Lost SSH sessions reconnect up to six times with backoff and the same pinned
+  key, without replaying writes. The remote terminal must still exist.
+  **Status → Watch agents** starts a visible two-hour foreground service. It
+  checks every 15 seconds and notifies privately on observed working-to-ready
+  or idle transitions while you are away. Short runs between checks may be
+  missed. Android can stop monitoring earlier; stopping the app ends it.
 - **Status** shows the machine, agent, branch, counts, Kiln/Paper preference
   and fresh quota readings if the desktop Usage Bar publishes them.
 - At 600 dp the projects panel fits beside chat. At 840 dp the right panel also
@@ -84,7 +116,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc1.apk"
+./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc2.apk"
 ```
 
 The signing script creates a private key and password on first use in
@@ -92,6 +124,10 @@ The signing script creates a private key and password on first use in
 directory securely, separately from the APK. Updates require the same key.
 Uninstall the old debug preview before installing a release with a different
 signature. This is a sideload build, not a Play Store publication.
+**Status → Releases** opens GitHub in your browser. To distribute an update,
+share the signed APK and matching .sha256 from the signing script. Verify the
+checksum against a trusted copy, then open the APK or use `adb install -r`.
+Android checks the signer. No update is downloaded or installed silently.
 
 The UI is native Compose, except for the terminal renderer: xterm.js 6.0.0
 and addon-fit 0.11.0 run offline in a network-blocked WebView. Their licenses

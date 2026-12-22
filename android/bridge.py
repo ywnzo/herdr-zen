@@ -191,8 +191,9 @@ def scan(source):
         at = next((i for i, line in enumerate(lines[1:], 2) if line.rstrip("\r\n") in ("---", "...")), 0)
     tasks = []
     fence = None
-    comment = explicit = detail = False
-    inbox = True
+    comment = False
+    category = ""
+    positions = {"": at}
     for number, raw in enumerate(lines[at:], at + 1):
         line = raw.rstrip("\r\n")
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)", line)
@@ -202,27 +203,21 @@ def scan(source):
             continue
         if comment or re.match(r"^ {0,3}<!--", line):
             comment = "-->" not in line
-            detail = False
         elif marker:
-            fence, detail = marker[1], False
+            fence = marker[1]
         elif re.match(r"^ {0,3}#[ \t]+", line):
-            inbox, at, detail = True, number, False
+            category = ""
+            positions[category] = number
         elif re.match(r"^ {0,3}##[ \t]+\S", line):
             title = re.sub(r"[ \t]+#+$", "", line.strip()[2:].strip())
-            inbox = not explicit and title.lower() == "inbox"
-            if inbox:
-                explicit, at = True, number
-            detail = False
+            category = "" if title.lower() == "inbox" else title
+            positions[category] = number
         elif match := CHECKBOX.match(line):
             tasks.append(dict(line=number, text=match[3], done=match[2] != " "))
-            detail = inbox
-            if inbox:
-                at = number
-        elif detail and re.match(r"^(?: {2,}|\t)\S", line) and not re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
-            at = number
-        elif line.strip():
-            detail = False
-    return lines, tasks, at
+            if category:
+                tasks[-1]["category"] = category
+            positions[category] = task_end(lines, number - 1)
+    return lines, tasks, positions, bool(comment or fence)
 
 
 def units(text):
@@ -230,11 +225,45 @@ def units(text):
     return len(text.encode("utf-16-le")) // 2
 
 
-def load():
+@contextmanager
+def todo_directory(root, request):
+    path = request.get("todoPath", TODO)
+    if not isinstance(path, str) or re.search(r"[\x00-\x1f\\]", path):
+        raise BridgeError("Invalid TODO.md path")
+    parts = path.split("/")
+    if parts[-1] != TODO or any(part in ("", ".", "..") for part in parts):
+        raise BridgeError("Expected a relative path ending in TODO.md")
+    # Pin each parent without following links; never change the process cwd.
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    directory = os.open(root, flags)
     try:
-        fd = os.open(TODO, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        for part in parts[:-1]:
+            try:
+                child = os.open(part, flags, dir_fd=directory)
+            except OSError as exc:
+                raise BridgeError("Choose an existing project folder without symlinks") from exc
+            os.close(directory)
+            directory = child
+        yield directory, path
+    finally:
+        os.close(directory)
+
+
+def todo_snapshot(root, request):
+    with todo_directory(root, request) as (directory, path):
+        source, _ = load(directory)
+    _, tasks, positions, _ = scan(source or "")
+    return dict(tasks=tasks, revision=revision(root / path, source),
+                categories=[name for name in positions if name], todoPath=path)
+
+
+def load(directory):
+    try:
+        fd = os.open(TODO, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     except FileNotFoundError:
         return None, None
+    except OSError as exc:
+        raise BridgeError("Choose a readable TODO.md file, not a symlink") from exc
     with os.fdopen(fd, "rb") as file:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -245,20 +274,25 @@ def load():
         return source, info
 
 
-def revision(root, source):
-    return hashlib.sha256(os.fsencode(root) + b"\0" + (b"-" if source is None else b"+" + source.encode())).hexdigest()
+def revision(path, source):
+    return hashlib.sha256(os.fsencode(path) + b"\0" + (b"-" if source is None else b"+" + source.encode())).hexdigest()
 
 
 def task_end(lines, start):
     end = start + 1
-    while end < len(lines) and re.match(r"^(?: {2,}|\t)\S", lines[end]):
-        if re.match(r"^ {0,3}#{1,6}(?:\s|$)", lines[end]):
+    # Blank lines belong to a task only when another detail follows.
+    for index in range(end, len(lines)):
+        line = lines[index]
+        if not line.strip():
+            continue
+        if not re.match(r"^(?: {2,}|\t)\S", line) or re.match(
+                r"^ {0,3}(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|<!--)", line):
             break
-        end += 1
+        end = index + 1
     return end
 
 
-def mutate(lines, tasks, at, raw, request):
+def mutate(lines, tasks, positions, blocked, raw, request):
     op = request["op"]
     if op in ("add", "edit"):
         text = request.get("text")
@@ -267,9 +301,26 @@ def mutate(lines, tasks, at, raw, request):
         text = text.strip()
     ending = re.search(r"\r\n?|\n", raw)
     eol = ending[0] if ending else "\n"
+
+    def insert(at, block):
+        if at and not lines[at - 1].endswith(("\r", "\n")):
+            block = eol + block
+        if not block.endswith(("\r", "\n")):
+            block += eol
+        lines.insert(at, block)
+
+    if op == "category":
+        name = request.get("text")
+        if (not isinstance(name, str) or not name.strip() or units(name) > 48
+                or re.search(r"[\r\n\0]", name) or re.search(r"\s#+$", name.strip())
+                or name.strip().casefold() in {"inbox", *(key.casefold() for key in positions)}):
+            raise BridgeError("Expected a unique category of 1–48 characters")
+        if blocked:
+            raise BridgeError("Close the Markdown fence or comment first")
+        insert(len(lines), (eol if lines else "") + "## " + name.strip())
+        return
     if op == "add":
-        prefix = eol if at and not lines[at - 1].endswith(("\r", "\n")) else ""
-        lines.insert(at, prefix + "- [ ] " + text + eol)
+        insert(positions[""], "- [ ] " + text)
         return
     line = request.get("line")
     valid = {task["line"] for task in tasks}
@@ -286,6 +337,25 @@ def mutate(lines, tasks, at, raw, request):
         lines[i] = body[:match.start(3)] + text + row[len(body):]
     elif op == "delete":
         del lines[i:task_end(lines, i)]
+    elif op == "drop":
+        target = request.get("text")
+        if not isinstance(target, str) or ":" not in target:
+            raise BridgeError("Invalid drop target")
+        side, value = target.split(":", 1)
+        if side == "into" and value in positions:
+            at = positions[value]
+        elif side in ("before", "after") and value in {str(n) for n in valid}:
+            at = int(value) - 1
+            if side == "after":
+                at = task_end(lines, at)
+        else:
+            raise BridgeError("Invalid drop target")
+        end = task_end(lines, i)
+        if i <= at <= end:
+            return
+        block = "".join(lines[i:end])
+        del lines[i:end]
+        insert(at if at < i else at - (end - i), block)
     elif op == "move":
         other = request.get("text")
         if not isinstance(other, str) or other not in {str(n) for n in valid if n != line}:
@@ -309,20 +379,26 @@ def update(root, request):
     info = locks.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
         raise BridgeError("Unsafe lock directory")
-    key = hashlib.sha256(os.fsencode(root / TODO)).hexdigest()
+    with todo_directory(root, request) as (directory, path):
+        return update_todo(directory, root / path, locks, request)
+
+
+def update_todo(directory, path, locks, request):
+    key = hashlib.sha256(os.fsencode(path.absolute())).hexdigest()
     fd = os.open(locks / key, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "r+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        source, before = load()
-        if request.get("revision") != revision(root, source):
+        source, before = load(directory)
+        if request.get("revision") != revision(path, source):
             raise BridgeError("TODO.md changed; refresh first")
         raw = "# TODO\n\n" if source is None else source
-        lines, tasks, at = scan(raw)
-        mutate(lines, tasks, at, raw, request)
+        lines, tasks, positions, blocked = scan(raw)
+        mutate(lines, tasks, positions, blocked, raw, request)
         result = "".join(lines)
         if units(result) > 250_000:
             raise BridgeError("TODO.md too large")
-        fd, draft = tempfile.mkstemp(prefix=".zen-todo-", dir=".")
+        draft = ".zen-todo-" + os.urandom(16).hex()
+        fd = os.open(draft, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
         try:
             with os.fdopen(fd, "wb") as file:
                 if before:
@@ -330,16 +406,18 @@ def update(root, request):
                 file.write(result.encode())
                 file.flush()
                 os.fsync(fd)
-            current, after = load()
+            current, after = load(directory)
             if current != source or (before and (before.st_dev, before.st_ino, before.st_mtime_ns) !=
                                      (after.st_dev, after.st_ino, after.st_mtime_ns)):
                 raise BridgeError("TODO.md changed; refresh first")
             if before:
-                os.replace(draft, TODO)
+                os.replace(draft, TODO, src_dir_fd=directory, dst_dir_fd=directory)
+                draft = None
             else:
-                os.link(draft, TODO)
+                os.link(draft, TODO, src_dir_fd=directory, dst_dir_fd=directory)
         finally:
-            Path(draft).unlink(missing_ok=True)
+            if draft:
+                os.unlink(draft, dir_fd=directory)
     return {"ok": True}
 
 
@@ -386,8 +464,13 @@ def attach(project, terminal):
 
 def handle(request):
     op = request.get("op")
-    file_ops = ("browse", "open", "save", "diff")
-    if op not in ("list", "read", "send", "toggle", "add", "edit", "delete", "move", "history", *file_ops):
+    if op == "manage":
+        try:
+            return runpy.run_path(str(HELPERS / "manage.py"))["handle"](request)
+        except ValueError as exc:
+            raise BridgeError(str(exc)) from exc
+    file_ops = ("browse", "open", "save", "diff", "create", "rename", "deleteFile", "git")
+    if op not in ("list", "read", "send", "toggle", "add", "edit", "delete", "move", "category", "drop", "agent", "history", *file_ops):
         raise BridgeError("Unknown operation")
     projects, spaces, owners, live = inventory()
     if op == "list":
@@ -395,6 +478,11 @@ def handle(request):
     key, address = request.get("project"), request.get("terminal")
     if key not in spaces or address not in owners or owners[address] != key:
         raise BridgeError("Terminal no longer live in this project")
+    if op == "agent":
+        try:
+            return runpy.run_path(str(HELPERS / "agent.py"))["handle"](live[address], request)
+        except ValueError as exc:
+            raise BridgeError(str(exc)) from exc
     if op == "history":
         return conversation(live[address], request.get("cursor"))
     if op == "send":
@@ -413,12 +501,11 @@ def handle(request):
             raise BridgeError(str(exc)) from exc
     if op != "read":
         return update(root, request)
-    source, _ = load()
     row = live[address]
     cwd = (row.get("foreground") or {}).get("cwd") or row.get("cwd") or str(root)
     return dict(**conversation(row), usage=usage(), screen=run("hc", "read", "--lines", "150", "--", address)[-64000:],
                 branch=git("branch", "--show-current").strip(), cwd=cwd,
-                tasks=scan(source or "")[1], revision=revision(root, source),
+                **todo_snapshot(root, request),
                 files=project_files(root),
                 changes=git("status", "--porcelain").splitlines()[:500])
 

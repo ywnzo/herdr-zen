@@ -57,7 +57,12 @@ fun FileBrowser(vm: Workspace, page: Page, modifier: Modifier = Modifier): Unit 
         val edits = remember { mutableStateMapOf<String, String>() }
         var folder by remember { mutableStateOf("") }
         var selected by remember { mutableStateOf<String?>(null) }
+        var action by remember(folder) { mutableStateOf<BrowserAction?>(null) }
         var reload by remember { mutableIntStateOf(0) }
+        fun refresh() {
+            reload++
+            if (vm.target == target) vm.refresh()
+        }
         var entries by remember(folder) { mutableStateOf<List<Entry>?>(null) }
         var truncated by remember(folder) { mutableStateOf(false) }
         var error by remember(folder) { mutableStateOf(false) }
@@ -120,6 +125,20 @@ fun FileBrowser(vm: Workspace, page: Page, modifier: Modifier = Modifier): Unit 
                         if (atChanges) vm.refresh() else reload++
                     }
             }
+            if (!demo) {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    if (atChanges) {
+                        for (item in
+                            listOf(
+                                BrowserAction.Commit,
+                                BrowserAction.Pull,
+                                BrowserAction.Push,
+                            )) TextButton(onClick = { action = item }) { Text(item.label) }
+                    } else {
+                        TextButton(onClick = { action = BrowserAction.Create }) { Text("New file") }
+                    }
+                }
+            }
             when {
                 error -> Text("Cannot read folder. Refresh to retry.", color = colors.error)
                 entries == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -161,7 +180,10 @@ fun FileBrowser(vm: Workspace, page: Page, modifier: Modifier = Modifier): Unit 
                     }
             }
         }
-        selected?.let { path -> FileDialog(vm, target, path, changes, edits) { selected = null } }
+        action?.let { ActionDialog(vm, target, it, prefix, "", { action = null }) { refresh() } }
+        selected?.let { path ->
+            FileDialog(vm, target, path, changes, edits, ::refresh) { selected = null }
+        }
     }
 
 @Composable
@@ -171,6 +193,7 @@ private fun FileDialog(
     path: String,
     changes: Boolean,
     edits: MutableMap<String, String>,
+    refresh: () -> Unit,
     close: () -> Unit,
 ) {
     val demo = vm.demo
@@ -183,6 +206,7 @@ private fun FileDialog(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmation by remember { mutableStateOf<String?>(null) }
+    var action by remember { mutableStateOf<BrowserAction?>(null) }
     val dirty = editing && original != text
     fun dismiss() {
         if (!saving) {
@@ -216,7 +240,7 @@ private fun FileDialog(
                 val request = target.request(if (diff) "diff" else "open").put("path", path)
                 val result = vm.call(target, request)
                 text = result.getString(if (diff) "diff" else "text")
-                if (!diff) revision = result.getString("revision")
+                revision = result.getString("revision")
             }
             original = text
         } catch (e: CancellationException) {
@@ -290,6 +314,20 @@ private fun FileDialog(
                             TextButton(onClick = { editing = true }) { Text("Edit") }
                     }
                 }
+                if (!demo && !editing && original != null) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(onClick = { action = BrowserAction.Stage }) { Text("Stage") }
+                        TextButton(onClick = { action = BrowserAction.Unstage }) { Text("Unstage") }
+                        if (!diff) {
+                            TextButton(onClick = { action = BrowserAction.Rename }) {
+                                Text("Rename")
+                            }
+                            TextButton(onClick = { action = BrowserAction.Delete }) {
+                                Text("Delete", color = colors.error)
+                            }
+                        }
+                    }
+                }
                 if (demo)
                     Text("Demo · edits last until you leave this panel", color = colors.secondary)
                 error?.let {
@@ -353,6 +391,12 @@ private fun FileDialog(
                         }
                 }
             }
+        }
+    }
+    action?.let {
+        ActionDialog(vm, target, it, path, revision, { action = null }) {
+            close()
+            refresh()
         }
     }
     confirmation?.let { action ->
