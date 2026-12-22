@@ -22,7 +22,9 @@ fun Connect(vm: Workspace) {
     var address by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
-    var pin by remember { mutableStateOf("") }
+    var candidate by remember { mutableStateOf<Host?>(null) }
+    var trusted by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var uri by remember { mutableStateOf<Uri?>(null) }
     val keyPicker =
@@ -61,6 +63,42 @@ fun Connect(vm: Workspace) {
         }
     }
     val busy = vm.busy || reading
+    val host = candidate
+    fun choose(h: Host) {
+        candidate = h
+        trusted = true
+        password = ""
+        uri = null
+        vm.error = null
+    }
+    fun checkServer() {
+        val endpoint = Host(address.trim(), port.toInt(), user.trim(), "")
+        reading = true
+        vm.error = null
+        scope.launch {
+            try {
+                val saved = vm.trustedKey(endpoint)
+                if (saved != null) {
+                    val known = endpoint.copy(fingerprint = saved)
+                    if (vm.hosts[known.id] == known && Vault(context, known).exists)
+                        unlock(known, false)
+                    else choose(known)
+                } else {
+                    val pin = withContext(Dispatchers.IO) { discover(endpoint) }
+                    candidate = endpoint.copy(fingerprint = pin)
+                    trusted = false
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                vm.error =
+                    "Could not verify this computer. Check the address, SSH port and saved hosts."
+            } finally {
+                reading = false
+            }
+        }
+    }
+
     val dismiss = {
         if (!busy) {
             vm.connecting = false
@@ -70,191 +108,245 @@ fun Connect(vm: Workspace) {
     AlertDialog(
         onDismissRequest = dismiss,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text("Connect via SSH") },
+        title = {
+            Text(
+                if (host == null) "Connect via SSH"
+                else if (!trusted) "Trust this computer?" else "Sign in"
+            )
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!busy) Setup(install) { install = it } else Text("Connecting securely…")
-                vm.hosts.values
-                    .sortedBy { it.id }
-                    .forEach { h ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            TextButton(
-                                enabled = !busy,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    address = h.address
-                                    port = h.port.toString()
-                                    user = h.user
-                                    pin = h.fingerprint
-                                    password = ""
-                                    uri = null
-                                },
+                if (host == null) {
+                    vm.hosts.values
+                        .sortedBy { it.id }
+                        .forEach { h ->
+                            Row(
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                             ) {
-                                Text(h.id)
-                            }
-                            TextButton(enabled = !busy, onClick = { vm.forget(h) }) {
-                                Text("Forget")
-                            }
-                        }
-                        val vault = remember(h) { Vault(context, h) }
-                        if (vault.exists)
-                            Row {
-                                TextButton(enabled = !busy, onClick = { unlock(h, false) }) {
-                                    Text("Unlock & connect")
+                                TextButton(
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        address = h.address
+                                        port = h.port.toString()
+                                        user = h.user
+                                        choose(h)
+                                    },
+                                ) {
+                                    Text(h.id)
                                 }
-                                if (vault.cached)
-                                    TextButton(enabled = !busy, onClick = { unlock(h, true) }) {
-                                        Text("Offline")
-                                    }
+                                TextButton(enabled = !busy, onClick = { vm.forget(h) }) {
+                                    Text("Forget")
+                                }
                             }
-                    }
-                OutlinedTextField(
-                    address,
-                    { address = it },
-                    Modifier.fillMaxWidth(),
-                    label = { Text("Host or IP") },
-                    singleLine = true,
-                    enabled = !busy,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        user,
-                        { user = it },
-                        Modifier.weight(1f),
-                        label = { Text("User") },
-                        singleLine = true,
-                        enabled = !busy,
-                    )
-                    OutlinedTextField(
-                        port,
-                        { port = it },
-                        Modifier.width(90.dp),
-                        label = { Text("Port") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        enabled = !busy,
-                    )
-                }
-                OutlinedTextField(
-                    pin,
-                    { pin = it },
-                    Modifier.fillMaxWidth(),
-                    label = { Text("SHA256:… host fingerprint") },
-                    enabled = !busy,
-                    singleLine = true,
-                )
-                TextButton(
-                    enabled = !busy,
-                    onClick = { if (uri == null) keyPicker.launch(arrayOf("*/*")) else uri = null },
-                ) {
-                    Text(if (uri == null) "Choose SSH private key" else "Remove selected key")
-                }
-                OutlinedTextField(
-                    password,
-                    { password = it },
-                    Modifier.fillMaxWidth(),
-                    label = {
-                        Text(if (uri == null) "SSH password" else "Key passphrase (optional)")
-                    },
-                    enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    singleLine = true,
-                )
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(save, if (busy) null else { checked -> save = checked })
-                    Text("Remember host, user and fingerprint")
-                }
-                if (save) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(secure, if (busy) null else { checked -> secure = checked })
-                        Text("Save login with biometrics")
-                    }
-                    if (secure) {
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(cache, if (busy) null else { checked -> cache = checked })
-                            Text("Keep 8 recent chats offline")
+                            val vault = remember(h) { Vault(context, h) }
+                            if (vault.exists)
+                                Row {
+                                    TextButton(enabled = !busy, onClick = { unlock(h, false) }) {
+                                        Text("Unlock & connect")
+                                    }
+                                    if (vault.cached)
+                                        TextButton(enabled = !busy, onClick = { unlock(h, true) }) {
+                                            Text("Offline")
+                                        }
+                                }
                         }
-                        Text(
-                            "Replaces any saved login and offline history for this host. Forget removes both."
+                    OutlinedTextField(
+                        address,
+                        { address = it },
+                        Modifier.fillMaxWidth(),
+                        label = { Text("Host or IP") },
+                        singleLine = true,
+                        enabled = !busy,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            user,
+                            { user = it },
+                            Modifier.weight(1f),
+                            label = { Text("User") },
+                            singleLine = true,
+                            enabled = !busy,
+                        )
+                        OutlinedTextField(
+                            port,
+                            { port = it },
+                            Modifier.width(90.dp),
+                            label = { Text("Port") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = !busy,
                         )
                     }
+                } else {
+                    Text(host.id)
+                    if (!trusted) {
+                        Text(
+                            "This is your first connection. Check the server key on your computer before trusting it."
+                        )
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(host.fingerprint, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                if (uri == null) keyPicker.launch(arrayOf("*/*")) else uri = null
+                            },
+                        ) {
+                            Text(
+                                if (uri == null) "Choose SSH private key" else "Remove selected key"
+                            )
+                        }
+                        OutlinedTextField(
+                            password,
+                            { password = it },
+                            Modifier.fillMaxWidth(),
+                            label = {
+                                Text(
+                                    if (uri == null) "SSH password" else "Key passphrase (optional)"
+                                )
+                            },
+                            enabled = !busy,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                        )
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(save, if (busy) null else { checked -> save = checked })
+                            Text("Remember this computer")
+                        }
+                        if (save) {
+                            Row(
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    secure,
+                                    if (busy) null else { checked -> secure = checked },
+                                )
+                                Text("Save login with biometrics")
+                            }
+                            if (secure) {
+                                Row(
+                                    verticalAlignment =
+                                        androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        cache,
+                                        if (busy) null else { checked -> cache = checked },
+                                    )
+                                    Text("Keep 8 recent chats offline")
+                                }
+                                Text(
+                                    "Replaces any saved login and offline history for this host. Forget removes both."
+                                )
+                            }
+                        }
+                    }
+                }
+                if (host == null || trusted) {
+                    TextButton(enabled = !busy, onClick = { options = !options }) {
+                        Text(
+                            if (options) "Hide setup"
+                            else if (install) "Bridge update selected" else "SSH setup"
+                        )
+                    }
+                    if (options && !busy) Setup(install) { install = it }
                 }
                 vm.error?.let { Text(it, color = colors.error) }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    if (host == null) dismiss()
+                    else {
+                        candidate = null
+                        trusted = false
+                        password = ""
+                        uri = null
+                        vm.error = null
+                    }
+                },
+            ) {
+                Text(if (host == null) "Cancel" else "Back")
+            }
+        },
         confirmButton = {
             TextButton(
                 enabled =
                     !busy &&
-                        address.isNotBlank() &&
-                        user.isNotBlank() &&
-                        port.toIntOrNull() in 1..65535 &&
-                        pin.isNotBlank() &&
-                        (uri != null || password.isNotEmpty()),
+                        if (host == null)
+                            address.isNotBlank() &&
+                                user.isNotBlank() &&
+                                port.toIntOrNull() in 1..65535
+                        else !trusted || uri != null || password.isNotEmpty(),
                 onClick = {
-                    scope.launch {
-                        reading = true
-                        try {
-                            val key =
-                                uri?.let { source ->
-                                    withContext(Dispatchers.IO) {
-                                        val output = ByteArrayOutputStream()
-                                        requireNotNull(
-                                                context.contentResolver.openInputStream(source)
-                                            )
-                                            .use { input ->
-                                                val part = ByteArray(4096)
-                                                while (true) {
-                                                    val count = input.read(part)
-                                                    if (count < 0) break
-                                                    require(output.size() + count <= 65536)
-                                                    output.write(part, 0, count)
+                    if (host == null) checkServer()
+                    else if (!trusted) choose(host)
+                    else
+                        scope.launch {
+                            reading = true
+                            try {
+                                val key =
+                                    uri?.let { source ->
+                                        withContext(Dispatchers.IO) {
+                                            val output = ByteArrayOutputStream()
+                                            requireNotNull(
+                                                    context.contentResolver.openInputStream(source)
+                                                )
+                                                .use { input ->
+                                                    val part = ByteArray(4096)
+                                                    while (true) {
+                                                        val count = input.read(part)
+                                                        if (count < 0) break
+                                                        require(output.size() + count <= 65536)
+                                                        output.write(part, 0, count)
+                                                    }
+                                                    part.fill(0)
                                                 }
-                                                part.fill(0)
-                                            }
-                                        output.toByteArray()
+                                            output.toByteArray()
+                                        }
                                     }
-                                }
-                            val host =
-                                Host(
-                                    address.trim(),
-                                    port.toInt(),
-                                    user.trim(),
-                                    pin.trim().trimEnd('='),
-                                )
-                            val login =
-                                Login(
-                                    host,
-                                    password,
-                                    key,
-                                    if (save && secure && cache) archiveKey() else null,
-                                )
-                            val blob =
-                                try {
-                                    if (save && secure) Vault(context, host).protect(context, login)
-                                    else null
-                                } catch (_: Exception) {
-                                    login.clear()
-                                    vm.error =
-                                        "Could not protect this login. Enroll a strong biometric or turn off Save login."
-                                    return@launch
-                                }
-                            vm.connect(login, save, blob, install)
-                            password = ""
-                        } catch (_: Exception) {
-                            vm.error = "Cannot open this key. Choose a file under 64 KiB."
-                        } finally {
-                            reading = false
+                                val login =
+                                    Login(
+                                        host,
+                                        password,
+                                        key,
+                                        if (save && secure && cache) archiveKey() else null,
+                                    )
+                                val blob =
+                                    try {
+                                        if (save && secure)
+                                            Vault(context, host).protect(context, login)
+                                        else null
+                                    } catch (_: Exception) {
+                                        login.clear()
+                                        vm.error =
+                                            "Could not protect this login. Enroll a strong biometric or turn off Save login."
+                                        return@launch
+                                    }
+                                vm.connect(login, save, blob, install)
+                                password = ""
+                            } catch (_: Exception) {
+                                vm.error = "Cannot open this key. Choose a file under 64 KiB."
+                            } finally {
+                                reading = false
+                            }
                         }
-                    }
                 },
             ) {
-                Text(if (busy) "Connecting…" else "Connect")
+                Text(
+                    when {
+                        busy -> "Connecting…"
+                        host != null && !trusted -> "Trust"
+                        else -> "Connect"
+                    }
+                )
             }
         },
     )

@@ -32,7 +32,7 @@ fun Setup(install: Boolean, onInstall: (Boolean) -> Unit) {
             Text("On macOS, turn on Remote Login in System Settings → General → Sharing.")
             Text("2. Verify the computer", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Run this locally on that computer. Enter the full SHA256:… value below. Never trust a fingerprint from an unverified connection."
+                "Run this locally on that computer. Compare the SHA256 value with the one Zen shows on first connection. If they differ, cancel."
             )
             SetupCommand(
                 "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256",

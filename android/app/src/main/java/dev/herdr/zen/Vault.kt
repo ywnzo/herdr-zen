@@ -103,10 +103,13 @@ private suspend fun authorize(context: Context, host: Host, cipher: Cipher) =
         )
     }
 
+// Preserve existing Keystore names; only '/' was invalid for a preferences file.
+internal fun vaultAlias(digest: String) = "zen." + digest.replace('/', '_')
+
 class Vault(context: Context, private val host: Host) {
     private val scope = profileJson(host).toString()
     private val alias =
-        "zen." + MessageDigest.getInstance("SHA-256").digest(scope.toByteArray()).encode()
+        vaultAlias(MessageDigest.getInstance("SHA-256").digest(scope.toByteArray()).encode())
     private val prefs = context.getSharedPreferences(alias, 0)
     val exists
         get() = prefs.contains("login")

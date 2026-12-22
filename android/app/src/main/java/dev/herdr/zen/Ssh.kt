@@ -92,8 +92,52 @@ internal fun attachCommand(target: Target): String {
     return "$COMMAND attach '${target.project}' '${target.terminal}'"
 }
 
-// One immutable repository per session. JSch checks the wire-format key before authentication.
-internal class PinnedHostKeys(fingerprint: String) : HostKeyRepository {
+internal fun knownPin(host: Host, saved: Collection<Host>): String? {
+    val pins =
+        saved
+            .filter { it.address.equals(host.address, true) && it.port == host.port }
+            .map { it.fingerprint }
+            .distinct()
+    check(pins.size <= 1) {
+        "Conflicting saved host keys. Verify this computer before reconnecting."
+    }
+    return pins.singleOrNull()
+}
+
+// First contact: stop at the key exchange. No credentials or authentication methods.
+internal class HostKeyProbe : ReadOnlyHostKeys() {
+    var fingerprint: String? = null
+        private set
+
+    override fun check(host: String, key: ByteArray): Int {
+        fingerprint =
+            "SHA256:" +
+                Base64.getEncoder()
+                    .withoutPadding()
+                    .encodeToString(MessageDigest.getInstance("SHA-256").digest(key))
+        return HostKeyRepository.NOT_INCLUDED
+    }
+}
+
+internal fun discover(host: Host): String {
+    val probe = HostKeyProbe()
+    val session =
+        JSch().apply { setHostKeyRepository(probe) }.getSession(host.user, host.address, host.port)
+    session.setConfig("StrictHostKeyChecking", "yes")
+    session.setConfig("PreferredAuthentications", "")
+    try {
+        session.connect(CONNECT_MS)
+    } catch (_: com.jcraft.jsch.JSchException) {
+        probe.fingerprint?.let {
+            return it
+        }
+    } finally {
+        session.disconnect()
+    }
+    throw IOException("Could not verify the SSH server")
+}
+
+internal class PinnedHostKeys(fingerprint: String) : ReadOnlyHostKeys() {
     private val expected: ByteArray
 
     init {
@@ -113,7 +157,9 @@ internal class PinnedHostKeys(fingerprint: String) : HostKeyRepository {
         return if (MessageDigest.isEqual(expected, actual)) HostKeyRepository.OK
         else HostKeyRepository.CHANGED
     }
+}
 
+internal abstract class ReadOnlyHostKeys : HostKeyRepository {
     override fun getHostKey(): Array<HostKey> = emptyArray()
 
     override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()

@@ -8,6 +8,31 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SshTest {
+    @Test
+    fun savedHostsCannotProducePathSeparators() {
+        assertEquals("zen.a+b_c=", vaultAlias("a+b/c="))
+        assertEquals("zen.a+b=", vaultAlias("a+b="))
+    }
+
+    @Test
+    fun discoveryRejectsBeforeAuthenticationAndCapturesOnlyFingerprint() {
+        val probe = HostKeyProbe()
+        assertEquals(null, probe.fingerprint)
+        assertEquals(HostKeyRepository.NOT_INCLUDED, probe.check("host", "abc".toByteArray()))
+        assertEquals(pin, probe.fingerprint)
+    }
+
+    @Test
+    fun trustBelongsToMachineAndPortEvenWhenUserChanges() {
+        val h = Host("box", 22, "alice", pin)
+        assertEquals(pin, knownPin(h.copy(user = "bob"), listOf(h)))
+        assertEquals(null, knownPin(h.copy(port = 23), listOf(h)))
+        assertEquals(null, knownPin(h.copy(address = "another"), listOf(h)))
+        assertThrows(IllegalStateException::class.java) {
+            knownPin(h, listOf(h, h.copy(fingerprint = "changed")))
+        }
+    }
+
     // OpenSSH encoding of SHA-256 over the raw test blob "abc".
     private val pin = "SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0"
 

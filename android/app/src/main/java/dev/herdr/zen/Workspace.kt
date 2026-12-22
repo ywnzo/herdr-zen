@@ -332,6 +332,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (!demo) refresh(true)
     }
 
+    fun trustedKey(host: Host) = knownPin(host, hosts.values + logins.values.map { it.host })
+
     fun connect(login: Login, save: Boolean, blob: String? = null, install: Boolean = false) {
         if (busy) {
             login.clear()

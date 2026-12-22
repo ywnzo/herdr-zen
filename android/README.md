@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc2
+# Herdr Zen for Android · 1.0.0-rc3
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -7,7 +7,7 @@ until you connect. Demo edits are temporary.
 ## Connect to a computer
 
 1. On a trusted Unix computer running Herdr Core and Herdr Desktop, open a terminal
-   project. In **Projects → + → Set up SSH** follow the steps and select **Install
+   project. In **Projects → + → SSH setup** follow the steps and select **Install
    or update the Zen bridge on connect**. This sends the APK's bundled helpers
    over the authenticated SSH connection. Alternatively, from this checkout run:
 
@@ -23,10 +23,12 @@ until you connect. Demo edits are temporary.
    doesn't start a service, change SSH settings, or open any ports.
 
 2. Use an existing SSH connection over your LAN or private VPN. In **Projects → +**
-   enter the computer's hostname or IP, SSH username, port, and **the full SHA256:…
-   fingerprint** from the trusted computer. If SSH negotiates another host key,
-   verify that key locally with ssh-keygen before using its fingerprint. Don't
-   use a fingerprint supplied by an unverified remote endpoint.
+   enter only **Host or IP**, **User** and **Port** (default 22). Tap **Connect**.
+   Zen fetches the server key without sending credentials. On first contact
+   compare the displayed SHA256 value with the one from the trusted computer.
+   Tap **Trust** only if they match. Nothing needs to be pasted or typed.
+   A saved key applies to the host and port across usernames. Changed keys
+   block login. Verify changes locally before forgetting the old profile.
 
 3. Choose a dedicated SSH private key or use your SSH password if enabled.
    The password field becomes the key passphrase when a file is selected.
@@ -116,7 +118,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc2.apk"
+./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc3.apk"
 ```
 
 The signing script creates a private key and password on first use in
