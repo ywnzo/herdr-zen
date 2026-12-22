@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { checking, focused, hc, nextCommand, notify, panes, run, terminals } from "herdr";
 import { continueAsChat } from "./continue.js";
 import { readRegistry } from "./connection.js";
-import { switchError, paneSelector, planReturn, switchTarget } from "./switch-target.js";
+import { finishReturn, switchError, paneSelector, planReturn, switchTarget } from "./switch-target.js";
 import { hexId } from "./util.js";
 import { getDoc } from "./hostpane.js";
 import { editPanes, replaceInCurrentTab } from "./pane-document.js";
@@ -11,7 +11,7 @@ import { parkedChats, showChat, showTerminal } from "./pane-swap.js";
 export default class extends View {
   init(_props, cx) {
     if (checking()) return;
-    this.pending = new Set();
+    this.pending = new Map();
     this.parked = new Set();
     cx.timer.every(500, cx => this.finishReturns(cx));
     cx.spawn(async () => {
@@ -84,7 +84,7 @@ export default class extends View {
     const plan = this.returnPlan(address);
     if (!plan) return;
     if (await this.restoreChat(address, cx)) {
-      this.pending.add(address);
+      this.pending.set(address, { retryAt: 0 });
       await this.finishReturns(cx);
       return;
     }
@@ -105,7 +105,8 @@ export default class extends View {
       props.afterPid = JSON.parse(current.stdout).pid;
     }
     await replaceInCurrentTab(address, pane, props, cx, () => owner || this.returnPlan(address)?.ready);
-    this.pending.add(address);
+    // Legacy handoffs have no zen-owner label and adoption labels are now gone.
+    this.pending.set(address, { slot: owner?.pane ?? pane.pane, retryAt: 0 });
     await this.finishReturns(cx);
   }
 
@@ -129,21 +130,15 @@ export default class extends View {
   }
 
   returnPlan(address) {
-    return planReturn(terminals().find(item => item.address === address), panes());
+    return planReturn(terminals().find(item => item.address === address), panes(), this.pending.get(address)?.slot);
   }
 
   async finishReturns(cx) {
     if (this.checkingReturns || (!this.pending.size && !this.parked.size)) return;
     this.checkingReturns = true;
     try {
-      for (const address of this.pending) {
-        const plan = this.returnPlan(address);
-        if (!plan) this.pending.delete(address);
-        else if (!plan.pane && plan.ready) {
-          this.pending.delete(address);
-          const result = await hc(["kill", address]);
-          if (result.code !== 0) throw new Error("The terminal could not be stopped after restoring chat.");
-        }
+      for (const address of this.pending.keys()) {
+        await finishReturn(this.pending, address, this.returnPlan(address), hc);
       }
       for (const address of this.parked) {
         if (terminals().some(item => item.address === address && item.state === "live")) continue;

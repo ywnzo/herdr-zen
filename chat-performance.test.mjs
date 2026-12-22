@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,6 +14,25 @@ test("live and replayed chat group adjacent calls between messages in event orde
   const dest = join(dir, "herdr-zen-chat");
   execFileSync("python3", ["chat-skin/build.py", stock, dest]);
   const { buildRows, defaultOpen, groupCards } = await import(pathToFileURL(join(dest, "rows.js")));
+  const dialogs = readFileSync(join(dest, "dialogs.js"), "utf8");
+  const main = readFileSync(join(dest, "main.js"), "utf8");
+  const Card = Function(dialogs.slice(dialogs.indexOf("export class DialogCard")).replace("export class", "return class"))();
+  const ask = Function("return ({" + main.slice(main.indexOf("  askAction(a, d, cx) {")).split("\n  }")[0] + "\n}}).askAction")();
+  const dialog = Object.assign(Object.create(Card.prototype), { sel: 0, value: () => "not safe" });
+  const choices = [{ kind: "allow", id: "yes" }, { kind: "deny", id: "no" }];
+  let answer;
+  const act = key => ask.call({ dialog, answer: (_, value) => { answer = value; } },
+    "herdrchat_" + key, { method: "permission", choices }, {});
+  act("down");
+  act("enter");
+  assert.deepEqual(answer, { choice: "no", message: "not safe" });
+  act("up");
+  act("enter");
+  assert.deepEqual(answer, { choice: "yes" });
+  act("escape");
+  assert.equal(answer.choice, "no");
+  assert.match(dialogs, /border_color\(i === this.sel \? t.accent : allow/);
+  assert.match(dialogs, /const args = tl && tl.args.*\n.*overflow_y_scroll\(\).*child\(tl.args\)/);
   const items = ["user", "assistant", "tool", "assistant", "tool", "tool", "assistant"]
     .map((kind, i) => ({ kind, id: String(i), text: "entry " + i }));
   items.splice(5, 0, { id: "child", parent: "4", kind: "tool" });
@@ -28,6 +47,22 @@ test("live and replayed chat group adjacent calls between messages in event orde
   const two = buildRows([...items.slice(0, 3), { kind: "tool", id: "extra" }, ...items.slice(3)], { phase: "idle" });
   assert.deepEqual(two.map(r => r.id), ["0", "1", "g-2", "3", "g-4", "6"]);
   assert.equal(replay.children.get("4")[0].id, "child");
+  items[3].model = "test";
+  items[5].kind = "user";
+  items[7].model = "test";
+  const nested = buildRows(items, { phase: "idle" });
+  assert.deepEqual(nested.map(r => r.id), ["0", "1", "2", "3", "g-4", "6"]);
+  assert.ok(nested.at(-1).footer);
+});
+
+test("cached subagent runs retain their ancestors within the item limit", () => {
+  const items = [{ id: "agent" }, { id: "inner", parent: "agent" },
+    ...Array.from({ length: 300 }, (_, id) => ({ id: String(id), parent: "inner" }))];
+  rememberChat("nested", { loaded: true, items, state: {} });
+  const seed = takeChat("nested");
+  assert.ok(seed.items.length <= 250);
+  assert.deepEqual(seed.items.slice(0, 2), items.slice(0, 2));
+  assert.equal(seed.items.at(-1), items.at(-1));
 });
 
 test("return paints recent history without reviving pending dialogs or claiming to be connected", () => {

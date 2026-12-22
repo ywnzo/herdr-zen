@@ -286,7 +286,7 @@ def build(source, destination, license_path):
             shutil.copyfile(path, destination / path.name)
     shutil.copytree(source / "icons", destination / "icons")
     shutil.copyfile(license_path, destination / "LICENSE")
-    for name in ("zen-picker.js", "zen-chrome.js", "switch-target.js", "notice-key.js", "chat-cache.js"):
+    for name in ("zen-picker.js", "zen-chrome.js", "switch-target.js", "notice-key.js", "chat-cache.js", "drafts.js"):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN.parent / "mods" / MODE / "reply-metadata.js", destination / "reply-metadata.js")
 
@@ -297,9 +297,10 @@ def build(source, destination, license_path):
         ('import { Composer } from "./composer.js";',
          'import { Composer } from "./composer.js";\nimport { ZenPicker } from "./zen-picker.js";'
          '\nimport { zenEmpty, zenFooter } from "./zen-chrome.js";'
-         '\nimport { rememberChat, takeChat } from "./chat-cache.js";'),
+         '\nimport { rememberChat, takeChat } from "./chat-cache.js";'
+         '\nimport { restoreDraft, saveDraft } from "./drafts.js";'),
         ("branchChip, emptyState, footerControls, planStrip", "branchChip, planStrip"),
-        ("const COL_MAX = 800;", "const COL_MAX = 720;\nconst switchedDrafts = new Map();"),
+        ("const COL_MAX = 800;", "const COL_MAX = 720;"),
         ("    const p = props() ?? {};\n    if (p.viewer) {",
          "    const p = props() ?? {};\n    if (p.zenParked) { this.zenParked = true; return; }\n    if (!p.chat && !p.viewer && !p.termbar && !p.peek && !p.subagent) {"
          "\n      this.zenPicker = new ZenPicker(cx);\n      return;\n    }\n    if (p.viewer) {"),
@@ -318,8 +319,9 @@ def build(source, destination, license_path):
         ("  render(cx) {\n    if (this.viewer)",
          "  render(cx) {\n    if (this.zenParked) return div();\n    if (this.zenPicker) return this.zenPicker.render(theme());\n    if (this.viewer)"),
         ("    this.conn.start(cx);",
-         "    const draft = switchedDrafts.get(this.chat);\n"
-         "    if (draft) { switchedDrafts.delete(this.chat); this.toComposer(draft.text, draft.images); }\n"
+         '    if (!this.sub) try {\n'
+         '      restoreDraft(localStorage, this.chat, (text, images) => this.toComposer(text, images));\n'
+         '    } catch { this.flash("Could not restore the saved draft.", cx); }\n'
          "    this.conn.start(cx);"),
         ("const footer = footerControls(this, t, { width: this.colW() - 50 });",
          "const footer = zenFooter(this, t, { width: this.colW() - 50 });"),
@@ -354,8 +356,8 @@ def build(source, destination, license_path):
          '    if (!slot) return this.flash("Open this chat in a tab before switching to terminal.", cx);\n'
          '    const text = this.composer.value;\n'
          '    const images = this.composer.chips.map(({ path, size }) => ({ path, size }));\n'
-         '    if (text || images.length) switchedDrafts.set(this.chat, { text, images });\n'
-         '    else switchedDrafts.delete(this.chat);\n'
+         '    try { saveDraft(localStorage, this.chat, text, images); }\n'
+         '    catch { return this.flash("Could not save your draft. Copy it before switching.", cx); }\n'
          f'    run(`{SWITCH}.show:${{slot}}:${{term}}`);'),
         ('    const pane = panes().find((p) => p.terminal === term);\n    if (this.handoff?.mode === "utility")',
          '    if (this.handoff?.mode === "utility")'),
@@ -440,7 +442,15 @@ def build(source, destination, license_path):
         ('this.confirm ? t.blocked ?? t.muted : t.dim', 't.dim'),
         ('"Back to chat", () => this.act("back")', '"Back to Chat", () => this.act("back")'),
     ])
+    patch(destination / "store.js", [
+        ('import { typedText }', 'import { visibleReply } from "./reply-metadata.js";\nimport { typedText }'),
+        ('this.items = rec.items ?? [];', 'this.items = (rec.items ?? []).map(visibleReply);'),
+        ('for (const it of rec.upsert ?? []) {', 'for (const raw of rec.upsert ?? []) {\n      const it = visibleReply(raw);'),
+        ('...items.filter((it) => !known.has(it.id)),', '...items.filter((it) => !known.has(it.id)).map(visibleReply),'),
+    ])
     patch(destination / "rows.js", [
+        ('    if (it.parent) continue; // nested under its agent card\n', ''),
+        ('    if (it.kind === "user") {', '    if (it.parent) continue; // never split the parent run\n    if (it.kind === "user") {'),
         ("export function visible(it) {",
          'import { noticeKey } from "./notice-key.js";\n'
          '\nexport function visible(it) {'),
@@ -461,16 +471,7 @@ def build(source, destination, license_path):
     ])
     patch(destination / "cards.js", [
         ('import { v_flex, h_flex, TextView } from "gpui-base";',
-         'import { Button, v_flex, h_flex, TextView } from "gpui-base";\n'
-         'import { stripReplyMetadata } from "./reply-metadata.js";'),
-        ('function assistant(it, c, footer, slot) {\n',
-         'function assistant(it, c, footer, slot) {\n'
-         '  const visible = stripReplyMetadata(it.text);\n'
-         '  if (visible !== it.text) {\n'
-         '    const markdown = it.blocks?.map(block => block.type === "markdown" ? { ...block, text: stripReplyMetadata(block.text) } : block);\n'
-         '    const changed = markdown?.some((block, i) => block.text !== it.blocks[i].text);\n'
-         '    it = { ...it, text: visible, blocks: changed ? markdown : undefined };\n'
-         '  }\n'),
+         'import { Button, v_flex, h_flex, TextView } from "gpui-base";'),
         ('const head = h_flex().id(`grp-${r.id}`).h(30).px(6).gap(7).items_center().rounded(8).cursor_pointer()',
          'const head = Button.new(`grp-${r.id}`).h_flex().w_full().h(28).px(6).gap(7)\n'
          '    .justify_start().items_center().rounded(6).tab_stop(true)\n'
@@ -496,6 +497,19 @@ def build(source, destination, license_path):
     build_switch(source.parent / "new-chat", destination.with_name(SWITCH), license_path)
     build_menu(source.parent / "chat-menu", destination.with_name(MENU), license_path)
     build_mode(destination, destination.with_name(MODE), license_path, source.parent / "new-chat")
+    # Zen Mode has a separate approval UI; patch the chat renderer only.
+    patch(destination / "dialogs.js", [
+        ('"enter" = the primary\n  // allow', '"enter" = the highlighted choice'),
+        ('list.find((x) => x.kind === "allow") ?? list[this.sel]', 'list[this.sel]'),
+        ('border_color(allow ? t.solid : deny ?', 'border_color(i === this.sel ? t.accent : allow ? t.solid : deny ?'),
+        ('const bg = allow ? t.solid : deny ?', 'const bg = i === this.sel ? t.solid : deny ?'),
+        ('const fg = allow ? t.solid_foreground : deny ?', 'const fg = i === this.sel ? t.solid_foreground : deny ?'),
+        ('choose · Enter ${choices.find((x) => x.kind === "allow")?.label ?? "the first"}',
+         'choose · ↑↓ move · Enter ${choices[this.sel]?.label ?? "select"}'),
+        ('const args = tl && !tl.detail && tl.args', 'const args = tl && tl.args'),
+        ('.text_color(t.dim).max_h(120).overflow_hidden().child(tl.args)',
+         '.text_color(t.muted).id(`dlg-args-${d.id}`).max_h(120).overflow_y_scroll().child(tl.args)'),
+    ])
 
 
 if __name__ == "__main__":

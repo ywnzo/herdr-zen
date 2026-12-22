@@ -14,7 +14,13 @@ words = [word(50,101,uid),word(51,105,other)]
 identity = api["identity"]
 assert identity(words,50,101,["codex"]) == uid
 assert identity(words,50,102,["codex"]) is None
-assert identity([],50,101,["codex","resume",uid]) == uid
+assert identity([],50,101,["codex","resume",uid]) is None
+assert identity(words,50,102,["codex","resume",uid]) is None
+assert identity(words,50,101,["codex","resume",other]) == uid
+assert identity(words+[word(50,101,other)],50,101,["codex"]) is None
+gone = word(50,101,uid)
+gone["record"]["gone_since"] = 1
+assert identity([gone],50,101,["codex","resume",uid]) is None
 assert identity([],50,101,["codex","resume","--last"]) is None
 with tempfile.TemporaryDirectory() as root:
     base = Path(root)/"2026/01/01"

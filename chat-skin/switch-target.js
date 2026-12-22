@@ -38,11 +38,23 @@ export function canReturn(terminal) {
   return terminal?.state === "live" && (status === "idle" || status === "done");
 }
 
-export function planReturn(terminal, panes) {
+// Recheck the current plan on every timer tick. Never retry a kill while
+// work is active or while the terminal is visible again.
+export async function finishReturn(pending, address, plan, hc, now = Date.now()) {
+  if (!plan) return pending.delete(address);
+  const entry = pending.get(address);
+  if (!entry || plan.pane || !plan.owner || !plan.ready || now < entry.retryAt) return;
+  entry.retryAt = now + 5000;
+  const result = await hc(["kill", address]);
+  if (result.code !== 0) throw new Error("Could not close the idle terminal. Retrying in five seconds.");
+  pending.delete(address);
+}
+
+export function planReturn(terminal, panes, restoredSlot) {
   const labels = terminal?.labels;
   if (!labels?.["herdr-chat.zen-tui"] || terminal.state !== "live") return null;
   const pane = panes.find(item => item.terminal === terminal.address) ?? null;
-  const ownerId = labels["herdr-chat.zen-owner"];
+  const ownerId = restoredSlot ?? labels["herdr-chat.zen-owner"];
   const tab = pane?.tab ?? labels["herdr.tab"];
   const owners = panes.filter(item => item.mod === "herdr-zen-chat"
     && (ownerId ? item.pane === ownerId : item.tab === tab));

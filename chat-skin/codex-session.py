@@ -6,13 +6,14 @@ import re
 import sys
 
 
-def identity(words, pid, start, argv):
+def identity(words, pid, start, argv=None):
     records = [w['record'] for w in words if w.get('record') and
                w['record'].get('owner') == {'pid': pid, 'start': start}]
-    if len(records) > 1:
+    # Launch argv can name a different thread after an in-TUI switch.
+    if len(records) != 1 or records[0].get('gone_since') is not None:
         return None
-    args = records[0]['argv'] if records else argv
-    if (len(args) >= 3 and Path(args[0]).name == 'codex' and args[1] == 'resume'
+    args = records[0].get('argv')
+    if (isinstance(args, list) and len(args) >= 3 and Path(args[0]).name == 'codex' and args[1] == 'resume'
             and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', args[2])):
         return args[2]
 
@@ -63,9 +64,8 @@ def resolve(address, root_pid):
     info = stat(pid)
     if (pid != root_pid and int(info[1]) != root_pid) or (proc / 'comm').read_text().strip() != 'codex':
         return None
-    argv = (proc / 'cmdline').read_bytes().decode().split('\0')
     words = (term.get('resume') or {}).get('words', {}).values()
-    uid = identity(words, pid, int(info[19]), argv)
+    uid = identity(words, pid, int(info[19]))
     if not uid:
         return None
     home = Path(os.getenv('CODEX_HOME') or Path.home() / '.codex')

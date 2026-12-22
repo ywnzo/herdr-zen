@@ -15,44 +15,64 @@ export async function continueAsChat(address, cx, slot) {
     throw new Error("Open an idle, top-level agent in the current tab to continue here.");
   }
   const provider = agentOf(terminal);
-  const result = await hc(["get", terminal.address, "--json"]);
-  if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not read the terminal session.");
-  const info = JSON.parse(result.stdout);
-  const cwd = info.foreground?.cwd || terminal.cwd || "/";
   const cfg = await chatConfig();
   const exact = provider === "codex" && os.platform() === "linux";
-  const found = exact ? await exactCodex(info) : await tuiSession(cfg, provider, info, cwd, terminal.labels?.["herdr-chat.session"]);
-  if (!found.session || !Number.isInteger(found.pid) || found.pid <= 1) {
-    throw new Error("Could not verify the terminal's saved session.");
+  const valid = () => {
+    const current = term(terminal.address);
+    return !cantContinue(current) && !current.parent && agentOf(current) === provider;
+  };
+  async function inspect() {
+    const result = await hc(["get", terminal.address, "--json"]);
+    if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not read the terminal session.");
+    const info = JSON.parse(result.stdout);
+    const current = term(terminal.address);
+    if (!valid() || info.address !== terminal.address || (info.state && info.state !== "live") ||
+      (info.status && !["idle", "done"].includes(word(info.status))) ||
+      (agentOf(info) && agentOf(info) !== provider)) {
+      throw new Error("The terminal changed during the switch.");
+    }
+    const cwd = info.foreground?.cwd || current.cwd || "/";
+    const label = (info.labels ?? current.labels)?.["herdr-chat.session"];
+    const found = exact ? await exactCodex(info) : await tuiSession(cfg, provider, info, cwd, label);
+    if (!found?.session || !Number.isInteger(found.pid) || found.pid <= 1 || (exact && !found.start)) {
+      throw new Error("Could not verify the terminal's saved session.");
+    }
+    return { found, cwd, root: info.pid, foreground: info.foreground?.pid };
   }
+  const { found, cwd, root, foreground } = await inspect();
   const chat = `c-${hexId(8)}`;
-  await replaceInCurrentTab(terminal.address, pane, {
+  const rollback = await replaceInCurrentTab(terminal.address, pane, {
     chat, provider, session: found.session, afterPid: found.pid, cwd,
     ...(found.model ? { model: found.model } : {}),
     ...(found.thinking ? { thinking: found.thinking } : {}),
-  }, cx, () => (!slot || focused()?.pane === slot) && !cantContinue(term(terminal.address)));
+  }, cx, () => (!slot || focused()?.pane === slot) && valid());
 
-  if (exact) {
-    const check = await exactCodex(info);
-    if (check.pid !== found.pid || check.start !== found.start || check.session !== found.session || cantContinue(term(terminal.address))) {
-      throw new Error("Codex changed during the switch. The terminal was left running.");
+  let check;
+  try {
+    const fresh = await inspect();
+    check = fresh.found;
+    if (fresh.root !== root || fresh.foreground !== foreground || check.pid !== found.pid || check.start !== found.start ||
+      check.session !== found.session || !valid()) {
+      throw new Error("The agent changed during the switch. The terminal was left running.");
     }
-  }
-
-  const pid = String(found.pid);
-  const stopped = WIN ? await exec("taskkill", ["/F", "/T", "/PID", pid]) : await exec("kill", ["-TERM", pid]);
-  if (stopped.code !== 0 && await alive(found.pid)) {
-    throw new Error("The agent could not be stopped. Its session is still running in the terminal.");
+    const pid = String(found.pid);
+    const stopped = WIN ? await exec("taskkill", ["/F", "/T", "/PID", pid]) : await exec("kill", ["-TERM", pid]);
+    if (stopped.code !== 0 && await alive(found.pid)) {
+      throw new Error("The agent could not be stopped. Its session is still running in the terminal.");
+    }
+  } catch (error) {
+    await rollback();
+    throw error;
   }
   for (let i = 0; i < 50 && await alive(found.pid); i++) await cx.sleep(100);
   if (await alive(found.pid)) {
     throw new Error("The agent is still exiting. Chat is waiting for it.");
   }
-  if (found.keepShell) {
+  if (found.keepShell || check.keepShell) {
     notify({ title: "Switch to Zen Chat", body: "The original terminal was kept running because it has other jobs.", level: "info" });
     return;
   }
-  const running = await stillRuns(terminal.address, cfg, found.group, cx);
+  const running = await stillRuns(terminal.address, cfg, check.group, cx);
   if (running) {
     notify({ title: "Switch to Zen Chat", body: `The previous terminal is still running ${running} in the background.`, level: "info" });
   } else if (term(terminal.address)?.state === "live" && !panes().some(item => item.terminal === terminal.address)) {

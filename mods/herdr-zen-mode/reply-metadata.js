@@ -1,3 +1,19 @@
+// Normalize at ingestion so retained Markdown views and ordinary cards see
+// identical content. Literal code blocks must never be treated as metadata.
+export function visibleReply(item) {
+  if (item.kind !== "assistant") return item;
+  const text = stripReplyMetadata(item.text);
+  if (text !== item.text) {
+    // When a citation spans several rich blocks, fall back to the clean text.
+    const blocks = item.blocks?.map(block => block.type === "markdown"
+      ? { ...block, text: stripReplyMetadata(block.text) } : block);
+    const changed = item.blocks?.filter((block, i) => block.text !== blocks[i].text);
+    const complete = changed?.length === 1 && changed[0].text.includes("</oai-mem-citation>");
+    return { ...item, text, blocks: complete ? blocks : undefined };
+  }
+  return item;
+}
+
 export function stripReplyMetadata(text) {
   if (typeof text !== "string" || !text.includes("<oai-mem-citation>")) return text;
   const visible = [];

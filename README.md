@@ -6,7 +6,9 @@ A mod suite for Herdr Desktop with three layouts.
 - **Focus** gives the terminal the full window, with a searchable Launcher and a compact tab strip.
 - **Zen Mode** lets you read, reply, steer, and handle questions or approvals from a single panel with a session strip.
 
-In Sidebar and Focus, use the button in each pane’s header to switch that pane without changing tabs. Its icon shows the destination: Chat or Terminal. In Chat, choose the thinking level beside the model when supported. Consecutive tool calls fold into separate blocks between messages. Expand a block to see the calls in order, then expand a call for details. An ordinary local Pi, Claude Code or Codex terminal must be idle with a saved session. Shells and SSH terminals do not offer this switch. On Linux, Codex switching requires the exact saved thread ID from the foreground process’s Core resume record or explicit resume command. Zen never chooses a Codex thread by folder or modification time on Linux.
+In Sidebar and Focus, use the button in each pane’s header to switch that pane without changing tabs. Its icon shows the destination: Chat or Terminal. In Chat, choose the thinking level beside the model when supported. Consecutive tool calls fold into separate blocks between messages. Expand a block to see the calls in order, then expand a call for details. An ordinary local Pi, Claude Code or Codex terminal must be idle with a saved session. Shells and SSH terminals do not offer this switch. On Linux, Codex switching requires the exact saved thread ID from the foreground process’s current Core resume record. Zen never chooses a Codex thread by folder or modification time on Linux.
+
+Zen Chat saves unsent text and attachment paths locally when switching to Terminal and restores them on return. In permission prompts, ↑/↓ moves the highlight, Enter confirms the highlighted choice, and Esc denies or cancels. Scroll the tool arguments to inspect the full request.
 
 The suite also includes **Quiet** for notifications, **Review** for changes, **Presets** for pane layouts, and **Zen Chat**, which switches between chat and terminal in the same pane.
 
