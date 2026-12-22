@@ -6,6 +6,8 @@ A mod suite for Herdr Desktop with three layouts.
 - **Focus** gives the terminal the full window, with a searchable Launcher and a compact tab strip.
 - **Zen Mode** lets you read, reply, steer, and handle questions or approvals from a single panel with a session strip.
 
+In Sidebar and Focus, use the terminal and speech bubble icons beside Files to switch the focused pane without changing tabs. The highlighted icon shows the current view. An ordinary local Pi, Claude Code or Codex terminal must be idle with a saved session. Shells and SSH terminals do not offer this switch.
+
 The suite also includes **Quiet** for notifications, **Review** for changes, **Presets** for pane layouts, and **Zen Chat**, which switches between chat and terminal in the same pane.
 
 ## Install
@@ -39,7 +41,8 @@ The Sidebar, Launcher, and tabs use Zen Mode’s compact status indicators: Morp
 | Launcher | Ctrl+Space in Focus and Zen Mode, Ctrl+Alt+P in Sidebar |
 | Switch between Focus and Sidebar | Ctrl+Shift+B |
 | Enter or exit Zen Mode | Ctrl+Alt+M |
-| New chat / switch chat and terminal in Focus and Zen Mode | Ctrl+Alt+C / Ctrl+Alt+Enter |
+| Switch chat and terminal in any Zen layout | Ctrl+Alt+Enter |
+| New chat in Focus and Zen Mode | Ctrl+Alt+C |
 | More tabs in Focus and Zen Mode | Ctrl+Shift+M |
 | Finished sessions / Review / Presets in Focus | Ctrl+Alt+I / Ctrl+Alt+R / Ctrl+Alt+U |
 | Select a session in Zen Mode | Shift+1–9, then Shift+0 for the tenth |

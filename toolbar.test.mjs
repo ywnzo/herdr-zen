@@ -1,6 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { workspaceToolSlots } from "./mods/herdr-zen-tabs/workspace-tool-slots.js";
+import { readFileSync } from "node:fs";
+import { paneSelector } from "./chat-skin/switch-target.js";
+import { workspaceToolSlots, headerSlots } from "./mods/herdr-zen-tabs/workspace-tool-slots.js";
+
+test("the selector targets only the focused local agent or Zen Chat, with explicit directions", () => {
+  const focus = {pane:"p1",terminal:"t1"};
+  const pane = {pane:"p1",terminal:"t1"};
+  const term = {address:"t1",state:"live",status:"idle",program:{key:"pi"}};
+  const select = changes => paneSelector(focus,[pane],[{...term,...changes}]);
+  assert.equal(select({}).command,"herdr-zen-chat-switch.continue:t1");
+  assert.equal(select({status:"working"}).command,null);
+  assert.equal(select({status:"blocked"}).command,null);
+  assert.equal(select({labels:{"herdr-chat.zen-tui":"c-test"}}).command,"herdr-zen-chat-switch.return:t1");
+  assert.equal(select({program:{key:"fish"}}),null);
+  assert.equal(select({parent:"t2"}),null);
+  assert.equal(select({labels:{"herdr-chat.tui":"other"}}),null);
+  assert.equal(paneSelector({pane:"p1"},[{pane:"p1",mod:"herdr-zen-chat"}],[]).command,"herdr-zen-chat.zen-terminal:p1");
+  assert.equal(paneSelector({pane:"p1",terminal:"host/t1"},[{...pane,terminal:"host/t1"}],[{...term,address:"host/t1"}]),null);
+});
+
+test("selector keeps a stable width and falls back to one action at narrow widths", () => {
+  const all=["files","changes"];
+  for (const compact of [false,true]) {
+    const wide=headerSlots(all,180,compact,{mode:"chat"});
+    assert.equal(wide.width,headerSlots(all,180,compact,{mode:"terminal"}).width);
+    assert.deepEqual(wide.ids,["files","changes","todo"]);
+    assert.equal(wide.pair,true);
+    assert.equal(headerSlots(all,60,compact,{mode:"chat"}).pair,false);
+    for(let n=0;n<200;n++) assert.ok(headerSlots(all,n,compact,{mode:"chat"}).width<=n);
+  }
+});
+
+test("Sidebar and Focus both load the native switch command and shortcut", () => {
+  const json = file => JSON.parse(readFileSync(new URL(file,import.meta.url)));
+  for (const layout of ["herdr-zen","herdr-zen-focus"]) {
+    assert.equal(json("./keys.json")["layout:"+layout]["ctrl-alt-enter"],"herdr-zen-chat-switch.toggle");
+    assert.ok(json("./layouts/"+layout+".json").floating.some(item=>item.content.mod==="herdr-zen-chat-switch"));
+  }
+});
 
 test("the workspace toolbar keeps Files, Changes, then Todo in either size", () => {
   assert.deepEqual(workspaceToolSlots(["changes", "files"], 90, false), {

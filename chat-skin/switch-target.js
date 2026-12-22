@@ -9,6 +9,24 @@ export function switchTarget(focus, panes, terminals) {
   return focus.terminal ? { kind: "terminal", terminal: focus.terminal } : null;
 }
 
+// Pin clicks to the rendered pane, not whatever is focused when the command arrives.
+export function paneSelector(focus, panes, terminals) {
+  const pane = panes.find(item => item.pane === focus?.pane);
+  if (!pane) return null;
+  if (pane.mod === "herdr-zen-chat") {
+    return { mode: "chat", command: `herdr-zen-chat.zen-terminal:${pane.pane}` };
+  }
+  const t = terminals.find(item => item.address === pane.terminal);
+  if (!t || t.state !== "live" || t.address.includes("/")) return null;
+  if (t.labels?.["herdr-chat.zen-tui"]) {
+    return { mode: "terminal", command: `herdr-zen-chat-switch.return:${t.address}` };
+  }
+  if (t.parent || t.labels?.["herdr-chat.chat"] || t.labels?.["herdr-chat.tui"]) return null;
+  const agents = ["pi", "claude", "claude-code", "codex"];
+  if (![t.program?.key, t.app, t.status?.app, t.report?.app, t.agent].some(key => agents.includes(key))) return null;
+  return { mode: "terminal", command: canReturn(t) ? `herdr-zen-chat-switch.continue:${t.address}` : null };
+}
+
 export function canReturn(terminal) {
   const status = typeof terminal?.status === "string" ? terminal.status : terminal?.status?.state;
   return terminal?.state === "live" && (status === "idle" || status === "done");

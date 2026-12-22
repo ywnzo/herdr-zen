@@ -37,7 +37,7 @@ def build_sheet_tabs(source, destination):
          '    const panelLabels = tabRoom >= 110 + panelWidths;\n'
          '    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;\n'
          '    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);',
-         '    const tools = workspaceToolSlots(enabled, tabRoom - 110, compact);\n'
+         '    const tools = headerTools(enabled, tabRoom - 110, compact);\n'
          '    const tabWidth = tabRoom - tools.width;'),
         ('    const panelButton = (id, label, icon) => {\n'
          '      const on = panel && !panel.hidden && body?.active === id;\n'
@@ -50,7 +50,7 @@ def build_sheet_tabs(source, destination):
          '    const display = shownPanel(panel, body);'),
         ('        .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))\n'
          '        .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))',
-         '        .when(tools.ids.length > 0, el => el.child(workspaceTools(tools, t, display,\n'
+         '        .when(Boolean(tools.selector) || tools.ids.length > 0, el => el.child(workspaceTools(tools, t, display,\n'
          '          (id, _event, cx) => this.choosePanel(space, display === id ? null : id, cx))))'),
     ]
     for before, after in changes:
@@ -58,8 +58,7 @@ def build_sheet_tabs(source, destination):
             raise SystemExit(f"Unsupported sheet-tabs source: expected one match for {before.splitlines()[0]}")
         code = code.replace(before, after)
     code = ('import { statusIndicator } from "./status-indicator.js";\n'
-            'import { workspaceToolSlots } from "./workspace-tool-slots.js";\n'
-            'import { workspaceTools } from "./workspace-tools.js";\n' + code)
+            'import { headerTools, workspaceTools } from "./workspace-tools.js";\n' + code)
     code += ('\nconst TAB_STATUS = { working: "Working", done: "Finished", blocked: "Needs input" };\n'
              'const tabStatus = tab => TAB_STATUS[tab.status];\n'
              'const tabCaption = (tab, lead) => [label(tab, lead), tabStatus(tab)].filter(Boolean).join(" · ");\n')
@@ -116,6 +115,8 @@ def main():
         for module in ("drag.js", "core-bridge.js"):
             shutil.copyfile(mods / "herdr-zen" / module, mods / "herdr-zen-todo" / module)
         build_sheet_tabs(installed / "sheet-tabs", mods / SHEET_TABS)
+        for name in ("herdr-zen-tabs", SHEET_TABS):
+            shutil.copyfile(ROOT / "chat-skin" / "switch-target.js", mods / name / "switch-target.js")
         for module in ("workspace-tools.js", "workspace-tool-slots.js"):
             shutil.copyfile(mods / "herdr-zen-tabs" / module, mods / SHEET_TABS / module)
         for name in ("herdr-zen-tabs", SHEET_TABS):

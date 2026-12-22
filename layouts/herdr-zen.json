@@ -350,6 +350,12 @@
   ],
   "floating": [
     {
+      "id": "zen-chat-switch-commands",
+      "content": { "mod": "herdr-zen-chat-switch" },
+      "edge": "bottom",
+      "align": "start"
+    },
+    {
       "id": "new-chat-commands",
       "content": {
         "mod": "new-chat",
@@ -367,6 +373,6 @@
     16
   ],
   "preview": "mods/sheet-tabs/preview.svg",
-  "terminal_menu": "chat-menu",
+  "terminal_menu": "herdr-zen-chat-menu",
   "title": "Herdr Zen"
 }

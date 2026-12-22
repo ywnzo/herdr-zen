@@ -1,5 +1,6 @@
 {
   "layout:herdr-zen": {
+    "ctrl-alt-enter": "herdr-zen-chat-switch.toggle",
     "ctrl-alt-m": "layout.switch:herdr-zen-mode",
     "ctrl-alt-j": "herdr-zen.next-attention",
     "ctrl-alt-p": "herdr-zen.quick-switcher",
