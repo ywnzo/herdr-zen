@@ -20,16 +20,23 @@ test("the selector targets only the focused local agent or Zen Chat, with explic
   assert.equal(paneSelector({pane:"p1",terminal:"host/t1"},[{...pane,terminal:"host/t1"}],[{...term,address:"host/t1"}]),null);
 });
 
-test("selector keeps a stable width and falls back to one action at narrow widths", () => {
+test("one destination button occupies the same slot in either direction", () => {
   const all=["files","changes"];
   for (const compact of [false,true]) {
     const wide=headerSlots(all,180,compact,{mode:"chat"});
     assert.equal(wide.width,headerSlots(all,180,compact,{mode:"terminal"}).width);
     assert.deepEqual(wide.ids,["files","changes","todo"]);
-    assert.equal(wide.pair,true);
-    assert.equal(headerSlots(all,60,compact,{mode:"chat"}).pair,false);
+    assert.equal(wide.width,4 * wide.size + 3 * wide.gap);
+    assert.equal(wide.destination,"terminal");
+    assert.equal(headerSlots(all,60,compact,{mode:"terminal"}).destination,"chat");
     for(let n=0;n<200;n++) assert.ok(headerSlots(all,n,compact,{mode:"chat"}).width<=n);
   }
+});
+
+test("Zen Chat exposes thinking right after model, without a second visible switch", () => {
+  const footer = readFileSync(new URL("./chat-skin/zen-chrome.js", import.meta.url), "utf8");
+  assert.match(footer, /Button\.new\("chip-model"\)[\s\S]*?\.when\(.*thinkingLevels.*[\s\S]*?Button\.new\("chip-thinking"\)[\s\S]*?view\.control\("chip:thinking"/);
+  assert.doesNotMatch(footer, /Button\.new\("zen-chat-terminal"\)/);
 });
 
 test("Sidebar and Focus both load the native switch command and shortcut", () => {

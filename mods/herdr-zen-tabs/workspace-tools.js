@@ -17,28 +17,24 @@ const TOOLS = {
 };
 
 function modeButton(mode, selector, size, t) {
-  const active = mode === selector.mode;
   const name = mode === "chat" ? "Chat" : "Terminal";
-  const label = active ? `${name} view` : selector.command
+  const label = selector.command
     ? `Switch to ${name} · Ctrl+Alt+Enter` : "Chat available when the agent is idle";
   const icon = mode === "chat" ? "mods/herdr-zen-tabs/chat.svg" : "mods/workspace-chrome/terminal.svg";
-  const enabled = !active && Boolean(selector.command);
-  return Button.new(`zen-view-${mode}`).size(size).flex_none().rounded(6).selected(active).tab_stop(enabled)
-    .text_color(active ? t.foreground : t.muted).accessibility_label(label).tooltip(label)
-    .when(active, el => el.bg(t.selected))
-    .when(!active && !enabled, el => el.opacity(0.55))
+  const enabled = Boolean(selector.command);
+  return Button.new("zen-switch-view").size(size).flex_none().rounded(6).tab_stop(enabled)
+    .text_color(t.muted).accessibility_label(label).tooltip(label)
+    .when(!enabled, el => el.opacity(0.55))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .when(enabled, el => el.hover(b => b.bg(t.hover).text_color(t.foreground)).focus(b => b.bg(t.selected))
       .on_click(() => run(selector.command)))
     .child(svg(icon).size(15).flex_none());
 }
 
-export function workspaceTools({ ids, size, gap, selector, pair }, t, selected, pick) {
+export function workspaceTools({ ids, size, gap, selector, destination }, t, selected, pick) {
   const todoOn = ids.includes("todo") && todoVisible(spaces().find(space => space.active), panes());
   return h_flex().flex_none().items_center().gap(gap)
-    .when(Boolean(selector), el => el.children(["terminal", "chat"]
-      .filter(mode => pair || mode !== selector.mode)
-      .map(mode => modeButton(mode, selector, size, t))))
+    .when(Boolean(selector), el => el.child(modeButton(destination, selector, size, t)))
     .children(ids.map(id => {
     const [name, icon] = TOOLS[id];
     const on = id === "todo" ? todoOn : selected === id;

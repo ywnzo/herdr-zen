@@ -31,7 +31,7 @@ export function zenFooter(view, t, { width }) {
     });
   const options = v_flex().w(225).max_h(280).overflow_y_scrollbar().mode("hover").p(5).gap(2)
     .rounded(8).bg(t.popover).border_1().border_color(t.border)
-    .when(Boolean(capabilities.thinkingLevels?.length), el => el.child(button("zen-chat-effort", `Thinking · ${level}`, cx => view.control("chip:thinking", cx))))
+    .when(capabilities.tui !== false && !view.sub, el => el.child(button("zen-chat-terminal", "Switch to terminal", cx => view.switchToTerminal(cx))))
     .when(Boolean(capabilities.permissionModes?.length), el => el.child(button("zen-chat-permissions",
       `Permissions · ${mode?.label ?? state.permissionMode ?? "Select mode"}`, cx => view.control("chip:permission", cx))))
     .child(button("zen-chat-resume", "Resume a session…", cx => view.shortcut("resume", cx)))
@@ -48,16 +48,15 @@ export function zenFooter(view, t, { width }) {
       .child(icon("cpu", 13))
       .child(div().min_w(0).max_w(flex ? 82 : 200).truncate().child(model))
       .on_click((_event, cx) => view.control("chip:model", cx)))
-    .when(!flex && Boolean(context), el => el.child(div().text_size(11.5).text_color(t.dim).child(context)))
+    .when(Boolean(capabilities.thinkingLevels?.length), el => el.child(
+      Button.new("chip-thinking").h_flex().h(27).px(6).gap(5).flex_none().rounded(5).items_center().tab_stop(true)
+        .text_size(12).text_color(t.muted).hover(b => b.bg(t.hover).text_color(t.foreground)).focus(b => b.bg(t.selected))
+        .accessibility_label(`Choose thinking level · ${level}`).tooltip(`Thinking level · ${level}`)
+        .child(icon("sparkles", 13))
+        .when(width >= 225, b => b.child(div().max_w(80).truncate().child(level)))
+        .on_click((_event, cx) => view.control("chip:thinking", cx))))
+    .when(width >= 420 && Boolean(context), el => el.child(div().text_size(11.5).text_color(t.dim).child(context)))
     .child(div().flex_1())
-    .when(capabilities.tui !== false && !view.sub, el => el.child(
-      Button.new("zen-chat-terminal").h_flex().h(27).px(6).gap(5).flex_none().items_center()
-        .rounded(5).tab_stop(true).text_size(12).text_color(t.muted)
-        .hover(button => button.bg(t.hover).text_color(t.foreground)).focus(button => button.bg(t.selected))
-        .accessibility_label("Switch to terminal").tooltip("Switch to terminal · Ctrl+Alt+Enter")
-        .child(icon("terminal", 14))
-        .when(!flex, button => button.child("Terminal"))
-        .on_click((_event, cx) => view.switchToTerminal(cx))))
     .child(Popover.new("zen-chat-options-menu").anchor("bottom_right").open(Boolean(view.zenOptions))
       .on_open_change((open, cx) => { view.zenOptions = open; cx.notify(); })
       .trigger(trigger).content(options));
