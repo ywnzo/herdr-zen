@@ -444,9 +444,6 @@ def build(source, destination, license_path):
         ("export function visible(it) {",
          'import { noticeKey } from "./notice-key.js";\n'
          '\nexport function visible(it) {'),
-        # Only adjacent reasoning can fold. Each tool uses its own native item
-        # row, with the same stable ID while streaming and on history replay.
-        ('const WORK = new Set(["tool", "thinking"]);', 'const WORK = new Set(["thinking"]);'),
         ('    // An extension\'s notify that repeats an earlier one word for word (a startup\n'
          '    // warning again after a resume): the first one says it.\n'
          '    if (it.kind === "notice" && it.source === "notify") {\n'
@@ -474,6 +471,10 @@ def build(source, destination, license_path):
          '    const changed = markdown?.some((block, i) => block.text !== it.blocks[i].text);\n'
          '    it = { ...it, text: visible, blocks: changed ? markdown : undefined };\n'
          '  }\n'),
+        ('const head = h_flex().id(`grp-${r.id}`).h(30).px(6).gap(7).items_center().rounded(8).cursor_pointer()',
+         'const head = Button.new(`grp-${r.id}`).h_flex().w_full().h(28).px(6).gap(7)\n'
+         '    .justify_start().items_center().rounded(6).tab_stop(true)\n'
+         '    .accessibility_label(`${s.text}, ${open ? "expanded" : "collapsed"}`).focus(x => x.bg(t.selected))'),
         ('const head = h_flex().id(`tool-${it.id}`).h(34).px(10).gap(8).items_center().cursor_pointer()',
          'const head = Button.new(`tool-${it.id}`).h_flex().w_full().h(28).px(6).gap(7)\n'
          '    .justify_start().items_center().rounded(6).tab_stop(true)\n'
