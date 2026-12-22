@@ -34,7 +34,7 @@ export function folderRows(tree, projects) {
   return result;
 }
 
-export function deviceSections(tree, projects, devices, narrow) {
+export function deviceSections(tree, projects, devices, narrow, folded = []) {
   const groups = new Map([[null, []]]);
   for (const { name } of devices) if (name) groups.set(name, []);
   for (const { space } of projects) if (space.machine) groups.set(space.machine, []);
@@ -46,7 +46,10 @@ export function deviceSections(tree, projects, devices, narrow) {
     // Ignore cached folders of removed devices.
     groups.get(machine)?.push(row);
   }
-  return Array.from(groups, ([machine, rows]) => ({ machine, rows }));
+  return Array.from(groups, ([machine, rows]) => {
+    const collapsed = folded.includes(machine);
+    return { machine, collapsed, rows: collapsed ? [] : rows };
+  });
 }
 
 export function saveFolder(tree, id, fields, parentId = null, machine = null) {

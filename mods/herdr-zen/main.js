@@ -24,8 +24,16 @@ import { SessionMemory } from "./session-memory.js";
 const MOD = "herdr-zen";
 const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
 const UNDO = "herdr-zen.project-undo";
+const COLLAPSED = "herdr-zen.collapsed-devices";
 const IDLE = "herdr-zen.show-idle";
 const NEW_FOLDER_PROJECT = "new-project-in-folder:";
+
+function setDeviceCollapsed(machine, collapsed) {
+  const folded = new Set(shared(COLLAPSED) ?? []);
+  if (collapsed) folded.add(machine);
+  else folded.delete(machine);
+  setShared(COLLAPSED, [...folded]);
+}
 
 function showIdle(id) {
   return shared(IDLE)?.[id] === true;
@@ -523,9 +531,9 @@ export default class ZenSidebar extends View {
         .child(this.heading("Needs attention", t.foreground)).children(attention));
     }
 
-    const sections = deviceSections(loadFolders(), view.projects, machines(), narrow);
+    const sections = deviceSections(loadFolders(), view.projects, machines(), narrow, shared(COLLAPSED) ?? []);
     const grouped = sections.length > 1;
-    for (const { machine, rows } of sections) {
+    for (const { machine, rows, collapsed } of sections) {
       const title = grouped ? machine ?? "This computer" : "Projects";
       const key = `device:${machine ?? ""}`;
       const action = grouped ? `New project on ${title}` : "New project";
@@ -534,13 +542,23 @@ export default class ZenSidebar extends View {
         .hover(el => el.bg(t.hover).text_color(t.foreground)).focus(el => el.bg(t.selected))
         .accessibility_label(action).tooltip(action)
         .child(icon("plus", 13, t.muted))
-        .on_click(() => { if (!this.drag.suppressClick) run("space.new", { machine: machine ?? "" }); });
-      const heading = h_flex().id(`zen-project-heading-${key}`).w_full().h(28).flex_none().items_center()
-        .when(narrow && !grouped, el => el.justify_center())
-        .when(!narrow, el => el.pl(8).pr(3).gap(7))
+        .on_click(() => {
+          if (this.drag.suppressClick) return;
+          if (collapsed) setDeviceCollapsed(machine, false);
+          run("space.new", { machine: machine ?? "" });
+        });
+      const toggle = `${collapsed ? "Expand" : "Collapse"} ${title}`;
+      const disclosure = Button.new(`zen-toggle-${key}`).h_flex().flex_1().min_w(0).h(28)
+        .items_center().justify_start().px(narrow ? 1 : 8).gap(narrow ? 2 : 7).rounded(5)
+        .text_color(t.muted).hover(el => el.bg(t.hover).text_color(t.foreground))
+        .tab_stop(true).focus(el => el.bg(t.selected)).accessibility_label(toggle).tooltip(toggle)
         .when(grouped && !narrow, el => el.child(icon(machine ? "server" : "monitor", 13, t.dim)))
-        .when(grouped || !narrow, el => el.child(label(title).text_size(11.5).font_semibold().text_color(t.muted)))
-        .child(newProject);
+        .when(grouped || !narrow, el => el.child(label(title).text_size(11.5).font_semibold()))
+        .child(icon(collapsed ? "chevron-right" : "chevron-down", 10, t.dim))
+        .on_click(() => { if (!this.drag.suppressClick) setDeviceCollapsed(machine, !collapsed); });
+      const heading = h_flex().id(`zen-project-heading-${key}`).w_full().h(28).flex_none().items_center()
+        .when(!narrow, el => el.pr(3))
+        .child(disclosure).child(newProject);
       if (machine) root.child(div().h(8).flex_none());
       root.child(narrow ? heading : this.dropRow(heading, key, t));
       for (const row of rows) {

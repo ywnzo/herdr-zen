@@ -2,7 +2,7 @@
 
 A mod suite for Herdr Desktop with three layouts.
 
-- **Sidebar** puts sessions that need attention above a project tree with folders and drag-and-drop ordering. With multiple devices, projects and folders are grouped by device. Click **+** beside the device name (or **Projects** when working locally), or right-click the Sidebar to create a project or folder. Right-click a folder and choose **New project** to create a terminal project inside that folder.
+- **Sidebar** puts sessions that need attention above a project tree with folders and drag-and-drop ordering. With multiple devices, projects and folders are grouped by device. Click a device heading to collapse or expand its entire tree. The Sidebar remembers each device separately. Click **+** beside the device name (or **Projects** when working locally), or right-click the Sidebar to create a project or folder. Right-click a folder and choose **New project** to create a terminal project inside that folder.
 - **Focus** gives the terminal the full window, with a searchable Launcher and a compact tab strip.
 - **Zen Mode** lets you read, reply, steer, and handle questions or approvals from a single panel with a session strip.
 

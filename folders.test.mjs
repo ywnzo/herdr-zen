@@ -50,6 +50,20 @@ test("device sections keep loose projects and folded folders on their own machin
   assert.deepEqual(deviceSections(tree, [], devices, false).map(s => s.machine), [null, "server", "lab"]);
 });
 
+test("collapsing a device hides its entire tree without changing folder state or other devices", () => {
+  const devices = [{ name: null }, { name: "server" }];
+  for (const narrow of [false, true]) {
+    const [local, remote] = deviceSections(tree, projects, devices, narrow, ["server"]);
+    assert.equal(remote.collapsed, true);
+    assert.deepEqual(remote.rows, []);
+    assert.ok(local.rows.length);
+    const [closed, open] = deviceSections(tree, projects, devices, narrow, [null]);
+    assert.deepEqual(closed.rows, []);
+    assert.equal(open.collapsed, false);
+    assert.deepEqual(open.rows.map(row => row.key), narrow ? ["space:server/b"] : ["folder:remote", "space:server/b"]);
+  }
+});
+
 test("device headings accept drops only from their own projects", () => {
   const spaces = projects.map(p => p.space);
   assert.equal(dropProject(tree, spaces, "a", "device:server", "into"), tree);
