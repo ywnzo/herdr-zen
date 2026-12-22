@@ -12,6 +12,8 @@ Zen Chat saves unsent text and attachment paths locally when switching to Termin
 
 The suite also includes **Quiet** for notifications, **Review** for changes, **Presets** for pane layouts, and **Zen Chat**, which switches between chat and terminal in the same pane.
 
+For phones and tablets, see the [native Android companion](android/README.md). It connects over SSH and does not replace the desktop layouts.
+
 ## Install
 
 Set up Herdr Chat 0.7 first. The suite was tested with 0.7.0. Then run:

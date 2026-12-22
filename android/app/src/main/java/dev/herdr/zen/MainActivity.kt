@@ -1,0 +1,337 @@
+package dev.herdr.zen
+
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+
+val colors
+    @Composable get() = MaterialTheme.colorScheme
+private val kiln =
+    darkColorScheme(
+        background = Color(0xff0b0b0b),
+        surface = Color(0xff0b0b0b),
+        surfaceContainer = Color(0xff131313),
+        surfaceVariant = Color(0xff1a1a1a),
+        primary = Color(0xffe6b99d),
+        onPrimary = Color(0xff24170f),
+        onSurface = Color(0xfff5efe3),
+        onSurfaceVariant = Color(0xffb3a693),
+        secondaryContainer = Color(0xff3b2d26),
+        onSecondaryContainer = Color(0xfff5efe3),
+        secondary = Color(0xff90b99f),
+        outlineVariant = Color(0xff302b26),
+    )
+private val paper =
+    lightColorScheme(
+        background = Color.White,
+        surface = Color.White,
+        surfaceContainer = Color(0xfffafaf9),
+        surfaceVariant = Color(0xfff1f1ee),
+        primary = Color(0xff1f62d0),
+        onSurface = Color(0xff1b1b1e),
+        onSurfaceVariant = Color(0xff69696b),
+        secondaryContainer = Color(0xffe4ecfc),
+        secondary = Color(0xff307050),
+        onSecondaryContainer = Color(0xff1b1b1e),
+        outlineVariant = Color(0xffdededb),
+    )
+
+class MainActivity : ComponentActivity() {
+    private lateinit var workspace: Workspace
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val vm: Workspace = viewModel()
+            workspace = vm
+            LaunchedEffect(vm.paper) {
+                val style = if (vm.paper) SystemBarStyle.light(0, 0) else SystemBarStyle.dark(0)
+                enableEdgeToEdge(style, style)
+            }
+            MaterialTheme(colorScheme = if (vm.paper) paper else kiln) {
+                Surface(Modifier.fillMaxSize()) { App(vm) }
+            }
+        }
+    }
+
+    override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (
+            ::workspace.isInitialized &&
+                !workspace.connecting &&
+                event.isCtrlPressed &&
+                event.isAltPressed &&
+                event.repeatCount == 0
+        ) {
+            when (code) {
+                KeyEvent.KEYCODE_M -> {
+                    workspace.page = Page.Chat
+                    workspace.zen = !workspace.zen
+                    return true
+                }
+                KeyEvent.KEYCODE_ENTER -> {
+                    workspace.page =
+                        if (workspace.page == Page.Terminal) Page.Chat else Page.Terminal
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(code, event)
+    }
+}
+
+@Composable
+fun Tool(label: String, image: ImageVector, selected: Boolean = false, action: () -> Unit) {
+    IconButton(onClick = action) {
+        Icon(
+            image,
+            label,
+            tint = if (selected) colors.primary else colors.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+fun RowScope.Title(title: String, sub: String = "") {
+    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        Text(
+            title,
+            fontSize = 22.sp,
+            fontFamily = FontFamily.Serif,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (sub.isNotEmpty())
+            Text(
+                sub,
+                fontSize = 12.sp,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+    }
+}
+
+fun Page.symbol() =
+    when (this) {
+        Page.Projects -> Icons.Outlined.Folder
+        Page.Chat -> Icons.AutoMirrored.Outlined.Chat
+        Page.Terminal -> Icons.Outlined.Terminal
+        Page.Todo -> Icons.Outlined.CheckBox
+        Page.Files -> Icons.Outlined.Description
+        Page.Changes -> Icons.Outlined.AccountTree
+        Page.Status -> Icons.Outlined.MonitorHeart
+    }
+
+@Composable
+private fun Grip(change: (Float) -> Unit) {
+    val resize by rememberUpdatedState(change)
+    Box(
+        Modifier.width(14.dp).fillMaxHeight().pointerInput(Unit) {
+            detectHorizontalDragGestures { event, amount ->
+                event.consume()
+                resize(amount / density)
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(2.dp, 46.dp).background(colors.outlineVariant))
+    }
+}
+
+@Composable
+private fun App(vm: Workspace) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, vm.demo, vm.target) {
+        if (!vm.demo)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                var tick = 0
+                while (true) {
+                    delay(4000)
+                    if (!vm.busy && !vm.connecting && vm.error == null) vm.refresh(++tick % 8 == 0)
+                }
+            }
+    }
+    var leftSize by remember { mutableFloatStateOf(254f) }
+    var rightSize by remember { mutableFloatStateOf(300f) }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        val width = maxWidth.value.toInt()
+        val phone = width < 600
+        val wide = width >= 840
+        val showRight = !phone && !vm.zen && (vm.right ?: wide)
+        val showLeft = panes(width, vm.sidebar, showRight, vm.zen) > (if (showRight) 2 else 1)
+        val left = leftSize.coerceIn(178f, maxOf(178f, width * .32f))
+        val right =
+            rightSize.coerceIn(
+                205f,
+                maxOf(205f, minOf(width * .38f, width - 350f - (if (showLeft) left else 0f))),
+            )
+        val focus = if (vm.page == Page.Terminal) Page.Terminal else Page.Chat
+        val page = if (phone && !vm.zen) vm.page else focus
+        fun panel(p: Page) {
+            if (phone) vm.page = p
+            else {
+                vm.right = !(showRight && vm.panel == p)
+                vm.panel = p
+            }
+        }
+        BackHandler(vm.zen || (phone && page != Page.Projects) || showRight) {
+            when {
+                vm.zen -> vm.zen = false
+                phone -> vm.page = Page.Projects
+                else -> vm.right = false
+            }
+        }
+        Column(Modifier.fillMaxSize()) {
+            if (vm.error != null && !vm.connecting)
+                Row(
+                    Modifier.fillMaxWidth().background(colors.errorContainer),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        vm.error!!,
+                        Modifier.weight(1f).padding(10.dp),
+                        color = colors.onErrorContainer,
+                        fontSize = 13.sp,
+                        maxLines = 4,
+                    )
+                    TextButton(
+                        onClick = {
+                            vm.error = null
+                            vm.refresh(true)
+                        }
+                    ) {
+                        Text("Refresh", color = colors.onErrorContainer)
+                    }
+                }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (showLeft) {
+                    Column(
+                        Modifier.width((left - 14).dp)
+                            .fillMaxHeight()
+                            .background(colors.surfaceContainer)
+                    ) {
+                        Projects(vm)
+                    }
+                    Grip { leftSize = (left + it).coerceIn(178f, width * .32f) }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    when (page) {
+                        Page.Projects -> Projects(vm)
+                        Page.Chat,
+                        Page.Terminal -> {
+                            Row(
+                                Modifier.fillMaxWidth().padding(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!phone && !vm.zen)
+                                    Tool(
+                                        "Toggle projects",
+                                        Icons.AutoMirrored.Outlined.ViewSidebar,
+                                        showLeft,
+                                    ) {
+                                        vm.sidebar = !showLeft
+                                        if (!wide) vm.right = false
+                                    }
+                                Title(
+                                    vm.project?.name ?: "Select a project",
+                                    if (vm.demo) "Demo · ${vm.terminal?.agent}"
+                                    else vm.target.machine,
+                                )
+                                val other = if (page == Page.Chat) Page.Terminal else Page.Chat
+                                Tool("Switch to $other", other.symbol()) { vm.page = other }
+                                Tool(
+                                    if (vm.zen) "Exit Zen Mode" else "Zen Mode",
+                                    if (vm.zen) Icons.Outlined.FullscreenExit
+                                    else Icons.Outlined.Fullscreen,
+                                ) {
+                                    vm.zen = !vm.zen
+                                }
+                            }
+                            if (!vm.zen)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TerminalPicker(vm, Modifier.weight(1f))
+                                    listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
+                                        Tool(p.name, p.symbol(), showRight && vm.panel == p) {
+                                            panel(p)
+                                        }
+                                    }
+                                }
+                            Conversation(vm, page)
+                        }
+                        else -> Inspector(vm, page) { vm.page = Page.Chat }
+                    }
+                }
+                if (showRight) {
+                    Grip { rightSize = (right - it).coerceIn(205f, width * .38f) }
+                    Column(
+                        Modifier.width((right - 14).dp)
+                            .fillMaxHeight()
+                            .background(colors.surfaceContainer)
+                    ) {
+                        Inspector(vm, vm.panel) { vm.right = false }
+                    }
+                }
+            }
+            if (!vm.zen && phone)
+                NavigationBar(
+                    containerColor = colors.surfaceContainer,
+                    windowInsets = WindowInsets(0),
+                ) {
+                    listOf(Page.Projects, Page.Chat, Page.Todo, Page.Status).forEach { p ->
+                        NavigationBarItem(
+                            selected = p == page || (p == Page.Chat && page == Page.Terminal),
+                            onClick = { vm.page = p },
+                            icon = { Icon(p.symbol(), null) },
+                            label = { Text(p.name) },
+                        )
+                    }
+                }
+            else if (!vm.zen)
+                Row(
+                    Modifier.fillMaxWidth().background(colors.surfaceContainer),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { panel(Page.Changes) }) {
+                        Icon(Page.Changes.symbol(), null, Modifier.size(16.dp))
+                        Text("  " + vm.data.branch.ifBlank { "Changes" }, maxLines = 1)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { panel(Page.Status) }) {
+                        Text(if (vm.demo) "Demo  ·  Status" else "SSH  ·  Status")
+                    }
+                    Tool("Refresh", Icons.Outlined.Refresh) { vm.refresh(true) }
+                    Tool("Machines", Icons.Outlined.Dns) { vm.connecting = true }
+                }
+        }
+        if (vm.connecting) Connect(vm)
+    }
+}
