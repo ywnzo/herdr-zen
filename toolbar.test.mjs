@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { paneSelector } from "./chat-skin/switch-target.js";
-import { workspaceToolSlots, headerSlots } from "./mods/herdr-zen-tabs/workspace-tool-slots.js";
+import { workspaceToolSlots } from "./mods/herdr-zen-tabs/workspace-tool-slots.js";
 
 test("the selector targets only the focused local agent or Zen Chat, with explicit directions", () => {
   const focus = {pane:"p1",terminal:"t1"};
@@ -20,17 +20,12 @@ test("the selector targets only the focused local agent or Zen Chat, with explic
   assert.equal(paneSelector({pane:"p1",terminal:"host/t1"},[{...pane,terminal:"host/t1"}],[{...term,address:"host/t1"}]),null);
 });
 
-test("one destination button occupies the same slot in either direction", () => {
-  const all=["files","changes"];
-  for (const compact of [false,true]) {
-    const wide=headerSlots(all,180,compact,{mode:"chat"});
-    assert.equal(wide.width,headerSlots(all,180,compact,{mode:"terminal"}).width);
-    assert.deepEqual(wide.ids,["files","changes","todo"]);
-    assert.equal(wide.width,4 * wide.size + 3 * wide.gap);
-    assert.equal(wide.destination,"terminal");
-    assert.equal(headerSlots(all,60,compact,{mode:"terminal"}).destination,"chat");
-    for(let n=0;n<200;n++) assert.ok(headerSlots(all,n,compact,{mode:"chat"}).width<=n);
-  }
+test("each split targets its own pane regardless of keyboard focus", () => {
+  const splits = [{pane:"p1",terminal:"t1",focused:true},{pane:"p2",mod:"herdr-zen-chat"}];
+  const agents = [{address:"t1",state:"live",status:"idle",app:"codex"}];
+  assert.equal(paneSelector({pane:"p2"},splits,agents).command,"herdr-zen-chat.zen-terminal:p2");
+  assert.equal(paneSelector({pane:"p1"},splits,agents).command,"herdr-zen-chat-switch.continue:t1");
+  assert.equal(paneSelector({pane:"gone"},splits,agents),null);
 });
 
 test("Zen Chat exposes thinking right after model, without a second visible switch", () => {
@@ -43,6 +38,7 @@ test("Sidebar and Focus both load the native switch command and shortcut", () =>
   const json = file => JSON.parse(readFileSync(new URL(file,import.meta.url)));
   for (const layout of ["herdr-zen","herdr-zen-focus"]) {
     assert.equal(json("./keys.json")["layout:"+layout]["ctrl-alt-enter"],"herdr-zen-chat-switch.toggle");
+    assert.match(JSON.stringify(json("./layouts/"+layout+".json")), /"mod":"herdr-zen-pane"/);
     assert.ok(json("./layouts/"+layout+".json").floating.some(item=>item.content.mod==="herdr-zen-chat-switch"));
   }
 });

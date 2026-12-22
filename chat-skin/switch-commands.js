@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { checking, focused, hc, nextCommand, notify, panes, run, terminals } from "herdr";
 import { continueAsChat } from "./continue.js";
 import { readRegistry } from "./connection.js";
-import { planReturn, switchTarget } from "./switch-target.js";
+import { switchError, paneSelector, planReturn, switchTarget } from "./switch-target.js";
 import { hexId } from "./util.js";
 import { getDoc } from "./hostpane.js";
 import { editPanes, replaceInCurrentTab } from "./pane-document.js";
@@ -25,24 +25,41 @@ export default class extends View {
       for (;;) {
         const command = await nextCommand();
         try {
-          if (command.startsWith("continue:")) await continueAsChat(command.slice(9), cx);
+          if (command.startsWith("pane:")) await this.switchPane(command, cx);
+          else if (command.startsWith("continue:")) await continueAsChat(command.slice(9), cx);
           else if (command.startsWith("return:")) await this.returnToChat(command.slice(7), cx);
           else if (command.startsWith("show:")) {
             const [pane, terminal] = command.slice(5).split(":");
             await this.showTerminal(pane, terminal, cx);
           } else if (command === "toggle") await this.toggle(cx);
         } catch (error) {
-          notify({ title: "Switch to Zen Chat", body: String(error?.message ?? error), level: "warning" });
+          notify({ title: "Switch to Zen Chat", body: switchError(error), level: "warning" });
         }
       }
     });
+  }
+
+  async switchPane(command, cx) {
+    const [, slot, expected] = command.split(":");
+    const current = () => panes().find(p => p.pane === slot && p.tab === focused()?.tab &&
+      (expected === "chat" ? p.mod === "herdr-zen-chat" : p.terminal === expected));
+    if (!current()) return;
+    if (focused()?.pane !== slot) run("pane.focus", { pane: slot });
+    for (let i = 0; i < 12 && focused()?.pane !== slot; i++) await cx.sleep(25);
+    const pane = current();
+    if (!pane || focused()?.pane !== slot) return;
+    const target = paneSelector(pane, [pane], terminals());
+    if (!target?.command) return;
+    if (target.mode === "chat") run(target.command);
+    else if (target.linked) await this.returnToChat(expected, cx);
+    else await continueAsChat(expected, cx, slot);
   }
 
   async toggle(cx) {
     const target = switchTarget(focused(), panes(), terminals());
     if (target?.kind === "chat") run(`herdr-zen-chat.zen-terminal:${target.pane}`);
     else if (target?.kind === "return") await this.returnToChat(target.terminal, cx);
-    else if (target?.kind === "terminal") await continueAsChat(target.terminal, cx);
+    else if (target?.kind === "terminal") await continueAsChat(target.terminal, cx, focused()?.pane);
     else notify({ title: "Switch chat and terminal", body: "Focus Zen Chat or a Pi, Claude Code, or Codex terminal.", level: "info" });
   }
 

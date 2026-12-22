@@ -49,7 +49,7 @@ def build_switch(source, destination, license_path):
     ])
     for name in ("hostpane.js", "connection.js", "transport.js", "platform.js", "chord.js", "util.js"):
         shutil.copyfile(source.parent / "chat" / name, destination / name)
-    for name in ("pane-document.js", "pane-swap.js"):
+    for name in ("pane-document.js", "pane-swap.js", "codex-session.py"):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN / "switch-commands.js", destination / "main.js")
     shutil.copyfile(SKIN / "switch-target.js", destination / "switch-target.js")

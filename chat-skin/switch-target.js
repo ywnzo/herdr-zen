@@ -1,3 +1,9 @@
+export function switchError(error) {
+  const message = String(error?.message ?? error).trim();
+  const reason = message.split("herdr-chat-host: ").pop().trim();
+  return reason.startsWith("lsof:") ? "Could not verify the agent’s saved session." : reason.slice(0, 240);
+}
+
 export function switchTarget(focus, panes, terminals) {
   if (!focus) return null;
   const terminal = terminals.find(item => item.address === focus.terminal);
@@ -19,7 +25,7 @@ export function paneSelector(focus, panes, terminals) {
   const t = terminals.find(item => item.address === pane.terminal);
   if (!t || t.state !== "live" || t.address.includes("/")) return null;
   if (t.labels?.["herdr-chat.zen-tui"]) {
-    return { mode: "terminal", command: `herdr-zen-chat-switch.return:${t.address}` };
+    return { mode: "terminal", linked: true, command: `herdr-zen-chat-switch.return:${t.address}` };
   }
   if (t.parent || t.labels?.["herdr-chat.chat"] || t.labels?.["herdr-chat.tui"]) return null;
   const agents = ["pi", "claude", "claude-code", "codex"];

@@ -1,14 +1,7 @@
 import { svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { focused, panes, run, spaces, terminals } from "herdr";
+import { panes, run, spaces } from "herdr";
 import { todoVisible } from "./todo-launch.js";
-
-import { paneSelector } from "./switch-target.js";
-import { headerSlots } from "./workspace-tool-slots.js";
-
-export function headerTools(enabled, room, compact) {
-  return headerSlots(enabled, room, compact, paneSelector(focused(), panes(), terminals()));
-}
 
 const TOOLS = {
   files: ["Files", "mods/workspace-chrome/files.svg"],
@@ -16,25 +9,9 @@ const TOOLS = {
   todo: ["Zen Todo", "mods/herdr-zen-tabs/checklist.svg"],
 };
 
-function modeButton(mode, selector, size, t) {
-  const name = mode === "chat" ? "Chat" : "Terminal";
-  const label = selector.command
-    ? `Switch to ${name} · Ctrl+Alt+Enter` : "Chat available when the agent is idle";
-  const icon = mode === "chat" ? "mods/herdr-zen-tabs/chat.svg" : "mods/workspace-chrome/terminal.svg";
-  const enabled = Boolean(selector.command);
-  return Button.new("zen-switch-view").size(size).flex_none().rounded(6).tab_stop(enabled)
-    .text_color(t.muted).accessibility_label(label).tooltip(label)
-    .when(!enabled, el => el.opacity(0.55))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .when(enabled, el => el.hover(b => b.bg(t.hover).text_color(t.foreground)).focus(b => b.bg(t.selected))
-      .on_click(() => run(selector.command)))
-    .child(svg(icon).size(15).flex_none());
-}
-
-export function workspaceTools({ ids, size, gap, selector, destination }, t, selected, pick) {
+export function workspaceTools({ ids, size, gap }, t, selected, pick) {
   const todoOn = ids.includes("todo") && todoVisible(spaces().find(space => space.active), panes());
   return h_flex().flex_none().items_center().gap(gap)
-    .when(Boolean(selector), el => el.child(modeButton(destination, selector, size, t)))
     .children(ids.map(id => {
     const [name, icon] = TOOLS[id];
     const on = id === "todo" ? todoOn : selected === id;

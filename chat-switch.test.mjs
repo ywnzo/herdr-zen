@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { switchTarget, canReturn, planReturn } from "./chat-skin/switch-target.js";
+import { switchError, switchTarget, canReturn, planReturn } from "./chat-skin/switch-target.js";
+
+test("host warnings never bury the actual session error", () => {
+  assert.equal(switchError(new Error("lsof: WARNING: overlay\\nherdr-chat-host: no Codex session")), "no Codex session");
+});
 
 const chatPane = { pane: "p1", mod: "herdr-zen-chat" };
 const terminals = [
