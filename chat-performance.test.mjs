@@ -42,6 +42,15 @@ test("live and replayed chat group adjacent calls between messages in event orde
   assert.deepEqual(replay.map(r => r.id), ["0", "1", "2", "3", "g-4", "6"]);
   const block = replay[4];
   assert.equal(defaultOpen(block), false);
+  const { groupSummary } = await import(pathToFileURL(join(dest, "rows.js")));
+  for (const status of ["error", "declined"]) {
+    const mixed = buildRows([{ kind: "tool", id: "a", status }, { kind: "thinking", id: "b" },
+      { kind: "tool", id: "c", status: "running" }], { phase: "working" })[0];
+    assert.equal(defaultOpen(mixed), false);
+    assert.equal(groupSummary(mixed.items)[status === "error" ? "failed" : "declined"], true);
+    assert.deepEqual(groupCards(mixed, false, new Map()), []);
+    assert.deepEqual(groupCards(mixed, true, new Map()).map(x => x.id), ["a", "b", "c"]);
+  }
   assert.deepEqual(groupCards(block, false, replay.children), []);
   assert.deepEqual(groupCards(block, true, replay.children).map(it => it.id), ["4", "5"]);
   const two = buildRows([...items.slice(0, 3), { kind: "tool", id: "extra" }, ...items.slice(3)], { phase: "idle" });

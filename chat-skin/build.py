@@ -449,6 +449,14 @@ def build(source, destination, license_path):
         ('...items.filter((it) => !known.has(it.id)),', '...items.filter((it) => !known.has(it.id)).map(visibleReply),'),
     ])
     patch(destination / "rows.js", [
+        # A failed or still-running step must not unfold the entire history.
+        ('return r.items.some((x) => x.status === "error" || x.status === "declined");',
+         'return false;'),
+        ('return open ? r.items : r.items.filter((x) => liveSteps(x, children).length);',
+         'return open ? r.items : [];'),
+        ('return { text, failed, declined, running, ms:',
+         'if (failed || declined) text = (failed ? "Error · " : "Declined · ") + text;\n'
+         '  return { text, failed, declined, running, ms:'),
         ('    if (it.parent) continue; // nested under its agent card\n', ''),
         ('    if (it.kind === "user") {', '    if (it.parent) continue; // never split the parent run\n    if (it.kind === "user") {'),
         ("export function visible(it) {",
@@ -472,6 +480,7 @@ def build(source, destination, license_path):
     patch(destination / "cards.js", [
         ('import { v_flex, h_flex, TextView } from "gpui-base";',
          'import { Button, v_flex, h_flex, TextView } from "gpui-base";'),
+        ('.flex_none().max_w_full().truncate().child(s.text)', '.flex_1().min_w(0).truncate().child(s.text)'),
         ('const head = h_flex().id(`grp-${r.id}`).h(30).px(6).gap(7).items_center().rounded(8).cursor_pointer()',
          'const head = Button.new(`grp-${r.id}`).h_flex().w_full().h(28).px(6).gap(7)\n'
          '    .justify_start().items_center().rounded(6).tab_stop(true)\n'
