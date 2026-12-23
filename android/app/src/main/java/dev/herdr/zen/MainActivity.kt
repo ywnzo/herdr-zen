@@ -292,7 +292,7 @@ private fun App(vm: Workspace) {
                                                                     project.id,
                                                                     t.address,
                                                                 )
-                                                            if (next != vm.target) {
+                                                            if (next != vm.target && !t.chat) {
                                                                 any = true
                                                                 DropdownMenuItem(
                                                                     text = {

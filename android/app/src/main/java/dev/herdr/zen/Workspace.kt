@@ -341,6 +341,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private val gate = Mutex()
     private val examples = mutableMapOf<Target, Snapshot>()
     val machines = mutableStateMapOf("Studio" to demoProjects(0), "Workshop" to demoProjects(3))
+    internal val attachments = mutableStateMapOf<Pair<Target, String>, List<PendingFile>>()
     val drafts = mutableStateMapOf<Pair<Target, Page>, String>()
     val folded = mutableStateMapOf<Pair<String, String>, Boolean>()
     var target by mutableStateOf(Target("Studio", samples.first(), "t0"))
@@ -539,6 +540,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         readingEarlier = false
         machines.clear()
         folded.clear()
+        attachments.clear()
         drafts.clear()
         examples.clear()
         machines["Studio"] = demoProjects(0)
@@ -656,7 +658,17 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                                 terminal?.state != "working")
                     )
                         return@launch
-                    withContext(Dispatchers.IO) { check(ssh.request(request).getBoolean("ok")) }
+                    val files =
+                        if (op == "send")
+                            attachments[selected to request.getString("session")].orEmpty()
+                        else emptyList()
+                    if (files.isEmpty())
+                        withContext(Dispatchers.IO) { check(ssh.request(request).getBoolean("ok")) }
+                    else {
+                        val session = request.getString("session")
+                        sendFiles(selected, session, files, text)
+                        attachments.remove(selected to session)
+                    }
                     if (op != "stop" && task == null && drafts[selected to source] == text)
                         drafts.remove(selected to source)
                 }

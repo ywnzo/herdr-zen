@@ -94,7 +94,7 @@ else: sys.exit(1)
 
 test("attach checks exact project and terminal before executing hc", t => {
   const { attach, sent } = fixture(t);
-  for(const [p,a] of [["p","t3"],["q","t1b"],["p","t1b;id"]]) {
+  for(const [p,a] of [["p","t3"],["q","t1b"],["p","t5"],["p","t1b;id"]]) {
     attach(p,a);
     assert.ok(!existsSync(sent));
   }

@@ -8,7 +8,6 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,7 +18,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -31,7 +29,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-private data class Attachment(
+internal data class Attachment(
     val name: String,
     val bytes: ByteArray,
     val ext: String,
@@ -104,14 +102,12 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
     val resolverContext = LocalContext.current
     val resolver = resolverContext.contentResolver
     val scope = rememberCoroutineScope()
-    val key = target to Page.Chat
     val destination = "${target.machine} · ${vm.project?.name} · ${vm.terminal?.display}"
     val session = vm.data.session
     var status by remember { mutableStateOf<JSONObject?>(null) }
     var review by remember { mutableStateOf<JSONObject?>(null) }
     var pickedFor by remember { mutableStateOf<JSONObject?>(null) }
-    var attachment by remember { mutableStateOf<Attachment?>(null) }
-    var draft by remember { mutableStateOf("") }
+
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
@@ -168,14 +164,24 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
                         } catch (_: Exception) {
                             return@perform "Choose a readable, nonempty file up to 5 MiB."
                         }
-                    draft = vm.drafts[key].orEmpty()
-                    attachment = file
+                    val id = target to session
+                    val files = vm.attachments[id].orEmpty()
+                    if (vm.target != target || vm.data.session != session || vm.busy)
+                        return@perform "Conversation changed. Choose the file again."
+                    if (
+                        !canAdd(files, file) ||
+                            vm.attachments.values.flatten().sumOf { it.file.bytes.size } +
+                                file.bytes.size > 20 * 1024 * 1024
+                    )
+                        return@perform "Up to 5 files per message and 20 MiB across drafts."
+                    vm.attachments[id] =
+                        files + PendingFile(file, requireNotNull(pickedFor).getString("owner"))
                     ""
                 }
         }
     val current = status
     val permission = current?.optJSONObject("permission")
-    val canAttach = current != null
+
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(
             enabled = !busy && !vm.busy,
@@ -268,107 +274,87 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
             confirmButton = { TextButton(onClick = { review = null }) { Text("Close") } },
         )
     }
+}
 
-    attachment?.let { file ->
-        val captured = checkNotNull(pickedFor)
-        val owner = captured.getString("owner")
-        val send =
-            captured.optBoolean("host") && captured.optBoolean("canSend") && session.isNotBlank()
-        val image = send && file.preview != null && captured.optBoolean("images")
-        val action = if (image) "send" else if (send) "sendFile" else "reference"
-        val verb = if (image) "Send image" else if (send) "Send file path" else "Upload"
-        AlertDialog(
-            onDismissRequest = { attachment = null },
-            title = { Text("$verb?") },
-            text = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(destination)
-                    Text("${file.name} · ${file.bytes.size} bytes")
-                    file.preview?.let {
-                        Image(
-                            it.asImageBitmap(),
-                            "Image preview",
-                            Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                        )
-                    }
-                    Text(
-                        when {
-                            image ->
-                                "Send this image and message to ${captured.getString("provider")}."
-                            send ->
-                                "Upload to a private temporary path and send the path and message to ${captured.getString("provider")}."
-                            else ->
-                                "Upload to a private temporary path and add it to your draft. Nothing will be sent."
-                        }
-                    )
-                    if (draft.isNotEmpty()) Text(draft, fontFamily = FontFamily.Monospace)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled =
-                        !busy &&
-                            canAttach &&
-                            (!send || current?.optBoolean("canSend") == true) &&
-                            current?.optString("owner") == owner &&
-                            vm.drafts[key].orEmpty() == draft,
-                    onClick = {
-                        attachment = null
-                        perform {
-                            var upload: String? = null
-                            for (offset in file.bytes.indices step 42000) {
-                                val count = minOf(42000, file.bytes.size - offset)
-                                notice = "Uploading ${offset * 100 / file.bytes.size}%"
-                                val data =
-                                    Base64.encodeToString(
-                                        file.bytes,
-                                        offset,
-                                        count,
-                                        Base64.NO_WRAP or Base64.URL_SAFE,
-                                    )
-                                upload =
-                                    vm.call(
-                                            target,
-                                            agentRequest("chunk", owner)
-                                                .put("upload", upload)
-                                                .put("offset", offset)
-                                                .put("data", data),
-                                        )
-                                        .getString("upload")
-                            }
-                            check(vm.target == target && vm.drafts[key].orEmpty() == draft)
-                            val request =
-                                agentRequest(action, owner)
-                                    .put("session", session)
-                                    .put("upload", upload)
-                                    .put("ext", file.ext)
-                                    .put("sha256", file.digest)
-                                    .put("confirmed", true)
-                            if (send) request.put("text", draft)
-                            notice = if (send) "Sending…" else "Finishing upload…"
-                            val result = vm.call(target, request)
-                            if (send) {
-                                if (vm.drafts[key].orEmpty() == draft) vm.drafts.remove(key)
-                                vm.refresh()
-                                if (image) "Image submitted" else "File path submitted"
-                            } else {
-                                val existing = vm.drafts[key].orEmpty()
-                                vm.drafts[key] =
-                                    existing +
-                                        (if (existing.isEmpty()) "" else " ") +
-                                        result.getString("path")
-                                "Path added to draft"
-                            }
-                        }
-                    },
-                ) {
-                    Text(verb)
-                }
-            },
-            dismissButton = { TextButton(onClick = { attachment = null }) { Text("Cancel") } },
-        )
+internal data class PendingFile(val file: Attachment, val owner: String)
+
+internal fun canAdd(files: List<*>, file: Attachment) =
+    files.size < 5 && file.bytes.size in 1..5 * 1024 * 1024
+
+internal fun attachmentText(text: String, paths: List<String>) =
+    listOf(paths.joinToString("\n") { "[File available at: $it]" }, text)
+        .filter { it.isNotEmpty() }
+        .joinToString("\n\n")
+
+internal suspend fun Workspace.sendFiles(
+    selected: Target,
+    session: String,
+    files: List<PendingFile>,
+    text: String,
+) {
+    fun verify() {
+        check(
+            target == selected &&
+                data.session == session &&
+                drafts[selected to Page.Chat].orEmpty() == text
+        ) {
+            "Draft changed"
+        }
     }
+    verify()
+    val status = call(selected, agentRequest("status", "").put("session", session))
+    val owner = status.getString("owner")
+    check(files.all { it.owner == owner }) { "Agent changed. Remove and reattach files." }
+    val image =
+        if (status.optBoolean("canSend") && status.optBoolean("images"))
+            files.firstOrNull { it.file.preview != null }
+        else null
+    val paths = mutableListOf<String>()
+    for (entry in files.sortedBy { it === image }) {
+        val file = entry.file
+        var upload: String? = null
+        for (offset in file.bytes.indices step 42000) {
+            verify()
+            val bytes =
+                Base64.encodeToString(
+                    file.bytes,
+                    offset,
+                    minOf(42000, file.bytes.size - offset),
+                    Base64.NO_WRAP or Base64.URL_SAFE,
+                )
+            upload =
+                call(
+                        selected,
+                        agentRequest("chunk", owner)
+                            .put("upload", upload)
+                            .put("offset", offset)
+                            .put("data", bytes),
+                    )
+                    .getString("upload")
+        }
+        verify()
+        val request =
+            agentRequest(if (entry === image) "send" else "reference", owner)
+                .put("session", session)
+                .put("upload", upload)
+                .put("ext", file.ext)
+                .put("sha256", file.digest)
+                .put("confirmed", true)
+        if (entry === image) {
+            check(call(selected, request.put("text", attachmentText(text, paths))).getBoolean("ok"))
+            return
+        }
+        paths.add(call(selected, request).getString("path"))
+    }
+    verify()
+    check(
+        call(
+                selected,
+                selected
+                    .request("send")
+                    .put("session", session)
+                    .put("text", attachmentText(text, paths)),
+            )
+            .getBoolean("ok")
+    )
 }

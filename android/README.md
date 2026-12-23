@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc9
+# Herdr Zen for Android · 1.0.0-rc10
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -70,6 +70,7 @@ until you connect. Demo edits are temporary.
   pauses transcript updates until **Return to live conversation**. Tools show
   names, not arguments. Very large individual log records may be skipped.
   When history cannot be verified, open Terminal explicitly. Chat never displays raw terminal output. Send submits immediately after checking the displayed session.
+  Opening or returning to Chat scrolls to the end of the latest message.
   Hosted chats use the local chat protocol; terminal agents use `hc send`.
   Spinners mark working projects, the active chat and running tool groups.
   **Stop** interrupts the verified working session (host `abort` or `hc interrupt`)
@@ -78,15 +79,18 @@ until you connect. Demo edits are temporary.
   On phones swipe left or right between **Projects → Chat → Todo → Status**.
   Tap **⋮** to jump directly or open Files and Changes. Terminal, editors and
   Zen Mode keep their own gestures; return to Chat to resume swiping.
-- **Terminal** attaches directly with `hc attach`. Keys go straight to the
+- For a hosted chat, **Terminal** offers interactive project terminals instead
+  of the background log. This is not a handoff of the hosted agent. For a
+  terminal-based session, **Terminal** attaches directly with `hc attach`. Keys go straight to the
   terminal without confirmation. Use the extra key row for control sequences.
   Attachment may resize the terminal seen on desktop. Leaving detaches but
   doesn't stop the remote process. Use Reconnect to reattach.
 - **Review permission** and direct file/image sends require a verified local
   Linux Herdr Chat host. Truncated or unsupported approvals must be handled
-  on desktop. While the host is busy, attachments go into the draft as private paths. For ordinary terminal sessions approve in the TUI; attaching a
-  file adds its private host path to your draft, not a direct provider upload.
-  The limit is 5 MiB. Old transfers are swept on a subsequent upload after
+  on desktop. Choose up to five files per message (5 MiB each, 20 MiB across
+  drafts). Files stay in memory until Send; tap a chip to remove it. On Send,
+  idle image-capable hosts receive the first image directly. Other files and
+  busy or terminal agents use private paths in the same message. Old transfers are swept on a subsequent upload after
   24 hours; this isn't guaranteed deletion. Don't upload secrets.
 - **Todo** adds, checks, edits, moves and deletes Markdown tasks in the configured
   project's Git root or project directory, not the terminal's current directory.
@@ -138,7 +142,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/GoogleDrive/Herdr-Zen-1.0.0-rc9.apk"
+./sign-apk.sh "$HOME/GoogleDrive/Herdr-Zen-1.0.0-rc10.apk"
 ```
 
 The signing script creates a private key and password on first use in
@@ -164,7 +168,7 @@ bridge; use **Install or update the Zen bridge on connect** if needed.
 
 For maintainers: increment versionCode and versionName. Publish the matching
 signed APK as the only APK on a GitHub Release tagged `android-<versionCode>`
-(e.g. `android-10`), together with its .sha256. Use the exact name
+(e.g. `android-11`), together with its .sha256. Use the exact name
 `Herdr-Zen-<versionName>.apk`. The app looks at the latest 30 releases and
 selects the highest compatible build number. Never upload signing material.
 

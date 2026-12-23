@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -250,6 +251,58 @@ fun TerminalPicker(vm: Workspace, modifier: Modifier) {
     }
 }
 
+internal fun chatScroll(
+    opening: Boolean,
+    earlier: Boolean,
+    previous: Int,
+    count: Int,
+    header: Boolean,
+    following: Boolean,
+): Int? =
+    when {
+        count == 0 -> null
+        !opening && earlier -> (count - previous).coerceAtLeast(0)
+        opening || previous == 0 || following -> count + if (header) 1 else 0
+        else -> null
+    }
+
+@Composable
+private fun ColumnScope.ProjectTerminal(vm: Workspace, ssh: Ssh) {
+    val project = vm.project ?: return
+    val choices = project.terminals.filterNot { it.chat }
+    var picked by remember(vm.target) { mutableStateOf<String?>(null) }
+    val selected = choices.find { it.address == picked }
+    if (selected != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { picked = null }) { Text("Change terminal") }
+            Text(project.sessionName(selected), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        LiveTerminal(
+            ssh,
+            vm.target.copy(terminal = selected.address),
+            vm.paper,
+            Modifier.weight(1f).fillMaxWidth(),
+        )
+    } else {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)
+        ) {
+            Text("Project terminals", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "This chat runs in the background. Choose an interactive terminal in this project. Switch back to Chat to continue the conversation.",
+                Modifier.padding(vertical = 12.dp),
+            )
+            for (t in choices.sortedBy { it.isAgent }) {
+                OutlinedButton(onClick = { picked = t.address }) { Text(project.sessionName(t)) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Manage(vm, vm.target.machine)
+                Text("Manage projects → " + project.name + " → New terminal tab")
+            }
+        }
+    }
+}
+
 @Composable
 fun ColumnScope.Conversation(vm: Workspace, page: Page) {
     val agent = vm.terminal?.display ?: "Terminal"
@@ -262,20 +315,29 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
         return
     }
     if (terminal && ssh != null) {
-        LiveTerminal(ssh, vm.target, vm.paper, Modifier.weight(1f).fillMaxWidth())
+        if (vm.terminal?.chat == true) ProjectTerminal(vm, ssh)
+        else LiveTerminal(ssh, vm.target, vm.paper, Modifier.weight(1f).fillMaxWidth())
         return
     }
     val screen = vm.data.screen
     val messages = vm.data.messages
     val state = remember(vm.target, page) { LazyListState() }
-    var previousSize by remember(vm.target, page) { mutableIntStateOf(0) }
-    LaunchedEffect(messages, vm.readingEarlier) {
-        if (vm.readingEarlier) state.scrollToItem((messages.size - previousSize).coerceAtLeast(0))
-        else if (
-            previousSize == 0 ||
-                (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= previousSize - 1
-        )
-            state.scrollToItem(messages.size)
+    val active = vm.page == Page.Chat && !terminal
+    val header = vm.data.cursor.isNotEmpty()
+    var previousSize by remember(vm.target, active, vm.data.session) { mutableIntStateOf(0) }
+    LaunchedEffect(active, vm.target, vm.data.session, messages, vm.readingEarlier, header) {
+        if (!active) return@LaunchedEffect
+        val following =
+            (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= previousSize
+        chatScroll(
+                previousSize == 0,
+                vm.readingEarlier,
+                previousSize,
+                messages.size,
+                header,
+                following,
+            )
+            ?.let { state.scrollToItem(it) }
         previousSize = messages.size
     }
     Column(
@@ -384,6 +446,7 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                         else -> SelectionContainer { RichChat(m.text) }
                     }
                 }
+                if (messages.isNotEmpty()) item { Spacer(Modifier.height(1.dp)) }
                 if (!vm.demo && messages.isEmpty())
                     item {
                         Column(
@@ -425,8 +488,37 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
     val draft = vm.drafts[key].orEmpty()
     val task = source == Page.Todo
 
+    val id = vm.target to vm.data.session
+    val files = if (task) emptyList() else vm.attachments[id].orEmpty()
+    if (files.isNotEmpty())
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            files.forEachIndexed { index, pending ->
+                val file = pending.file
+                InputChip(
+                    selected = false,
+                    enabled = !vm.busy,
+                    onClick = { vm.attachments[id] = files.filterIndexed { i, _ -> i != index } },
+                    label = {
+                        Text(
+                            file.name,
+                            Modifier.widthIn(max = 144.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    avatar = {
+                        file.preview?.let { Image(it.asImageBitmap(), null, Modifier.size(24.dp)) }
+                            ?: Icon(Icons.Outlined.AttachFile, null)
+                    },
+                    trailingIcon = { Icon(Icons.Outlined.Close, "Remove " + file.name) },
+                )
+            }
+        }
     val enabled =
-        draft.isNotBlank() &&
+        (draft.isNotBlank() || files.isNotEmpty()) &&
             !vm.busy &&
             vm.terminal != null &&
             (vm.demo || (if (task) vm.data.revision.isNotBlank() else vm.data.session.isNotBlank()))

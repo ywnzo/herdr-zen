@@ -514,7 +514,9 @@ def conversation(row, cursor=None):
 
 
 def attach(project, terminal):
-    _, spaces, owners, _ = inventory()
+    _, spaces, owners, live = inventory()
+    if (live.get(terminal, {}).get("labels") or {}).get("herdr-chat.chat"):
+        raise BridgeError("Chat host logs are not interactive terminals")
     if project not in spaces or owners.get(terminal) != project or not re.fullmatch(r"t[0-9a-z]+", terminal):
         raise BridgeError("Terminal no longer live in this project")
     signal.alarm(0)
