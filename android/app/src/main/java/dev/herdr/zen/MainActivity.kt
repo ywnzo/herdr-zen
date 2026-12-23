@@ -177,6 +177,11 @@ private fun Grip(change: (Float) -> Unit) {
 
 @Composable
 private fun App(vm: Workspace) {
+    val updates: Updates = viewModel()
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, updates) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { updates.refresh() }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, vm.demo, vm.target) {
         if (!vm.demo)
@@ -219,6 +224,7 @@ private fun App(vm: Workspace) {
             }
         }
         Column(Modifier.fillMaxSize()) {
+            UpdateBanner(updates)
             if (vm.error != null && !vm.connecting)
                 Row(
                     Modifier.fillMaxWidth().background(colors.errorContainer),

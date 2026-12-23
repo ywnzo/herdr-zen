@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc7
+# Herdr Zen for Android · 1.0.0-rc8
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -130,7 +130,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc7.apk"
+./sign-apk.sh "$HOME/GoogleDrive/Herdr-Zen-1.0.0-rc8.apk"
 ```
 
 The signing script creates a private key and password on first use in
@@ -138,10 +138,27 @@ The signing script creates a private key and password on first use in
 directory securely, separately from the APK. Updates require the same key.
 Uninstall the old debug preview before installing a release with a different
 signature. This is a sideload build, not a Play Store publication.
-**Status → Releases** opens GitHub in your browser. To distribute an update,
-share the signed APK and matching .sha256 from the signing script. Verify the
-checksum against a trusted copy, then open the APK or use `adb install -r`.
-Android checks the signer. No update is downloaded or installed silently.
+### In-app updates
+
+Install RC8 once manually over an earlier release. On launch and when
+resuming after an hour, Zen checks this public repository's GitHub Releases
+(including Android release candidates). New builds download in the background
+to private cache, including on mobile data. Turn this off in **Status → Updates
+→ Automatic downloads** or tap the installed version to check now. No GitHub
+login, SSH credentials or workspace data are sent with these requests.
+
+Tap **Install** in the banner. If prompted, allow installs from Herdr Zen,
+go back, tap **Install** again and confirm Android's update dialog. Finish
+unsent drafts first: Android restarts the app, so you may need to reconnect.
+The installed app checks the GitHub asset digest, package ID, newer build
+number, version and signing certificates. Updates do not replace the remote
+bridge; use **Install or update the Zen bridge on connect** if needed.
+
+For maintainers: increment versionCode and versionName. Publish the matching
+signed APK as the only APK on a GitHub Release tagged `android-<versionCode>`
+(e.g. `android-9`), together with its .sha256. Use the exact name
+`Herdr-Zen-<versionName>.apk`. The app looks at the latest 30 releases and
+selects the highest compatible build number. Never upload signing material.
 
 The UI is native Compose, except for the terminal renderer: xterm.js 6.0.0
 and addon-fit 0.11.0 run offline in a network-blocked WebView. Their licenses

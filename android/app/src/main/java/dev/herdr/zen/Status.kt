@@ -206,7 +206,23 @@ fun StatusPage(vm: Workspace, navigate: (Page) -> Unit) {
         }
         if (!vm.demo) WatchButton(vm)
         Detail(Icons.Outlined.Dns, "Connect machine") { vm.connecting = true }
-        Detail(Icons.Outlined.OpenInNew, "Releases", "Herdr Zen $version") {
+        Section("Updates")
+        val updates: Updates = androidx.lifecycle.viewmodel.compose.viewModel()
+        Detail(Icons.Outlined.SystemUpdate, "Herdr Zen $version", updates.status) {
+            updates.refresh(true)
+        }
+        if (updates.ready != null)
+            TextButton(enabled = !updates.busy, onClick = { updates.install() }) {
+                Text("Install update")
+            }
+        Detail(
+            Icons.Outlined.Download,
+            "Automatic downloads",
+            if (updates.automatic) "On · checks GitHub when opened" else "Off · check manually",
+        ) {
+            updates.toggle()
+        }
+        Detail(Icons.Outlined.OpenInNew, "Releases", "View on GitHub") {
             runCatching { links.openUri("https://github.com/ywnzo/herdr-zen/releases") }
                 .onFailure { vm.error = "No browser available" }
         }
