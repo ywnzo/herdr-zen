@@ -7,6 +7,36 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const bridge = fileURLToPath(new URL("bridge.py", import.meta.url));
+test("Antigravity counts remaining fractions once and skips disabled and invalid windows", () => {
+  execFileSync("python3", ["-c", `
+import bridge
+groups=[dict(name='Gemini Models',buckets=[
+ dict(window='weekly',remaining_fraction=.191),
+ dict(window='5h',remaining_fraction=1,disabled=True),
+ dict(window='5h',remaining_fraction=-1)]),
+ dict(name='Claude and GPT models',buckets=[dict(window='5h',remaining_fraction=0)])]
+assert bridge.agy_windows(groups)==['Antigravity Gemini 7d · 19% left','Antigravity Claude/GPT 5h · 0% left']
+`], {cwd:new URL('.',import.meta.url)})
+})
+test("stop targets only a verified working TUI, never a draft or an idle shell", () => {
+  execFileSync("python3", ["-c", `
+import bridge
+calls=[]
+row=dict(status=dict(state='working'))
+bridge.inventory=lambda:([],{'p':{}},{'t1':'p'},{'t1':row})
+bridge.conversation=lambda row:dict(session='exact')
+bridge.run=lambda *args:calls.append(args) or '{"outcome":"stopped"}'
+req=dict(op='stop',project='p',terminal='t1',session='exact')
+for state,session in [('idle','exact'),('working','other'),('working','')]:
+ row['status']['state']=state
+ try: bridge.handle(dict(req,session=session))
+ except bridge.BridgeError: pass
+ else: raise AssertionError()
+assert not calls
+assert bridge.handle(req)['ok']
+assert len(calls)==1 and calls[0][:2]==('hc','interrupt') and calls[0][-1]=='t1'
+`], {cwd:new URL('.',import.meta.url)})
+})
 const selection = { project: "p", terminal: "t1b" };
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), "zen-bridge-"));

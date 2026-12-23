@@ -68,12 +68,20 @@ private fun TreeHeading(
 }
 
 @Composable
+private fun WorkingSpinner() {
+    CircularProgressIndicator(
+        modifier = Modifier.size(17.dp),
+        strokeWidth = 2.dp,
+        color = colors.primary,
+    )
+}
+
+@Composable
 private fun ProjectItem(vm: Workspace, machine: String, p: Project, level: Int) {
     val selected = machine == vm.target.machine && p.id == vm.target.project
     val t = vm.preferred(machine, p)
     val icon =
         when (t?.state) {
-            "working" -> Icons.Outlined.AllInclusive
             "ready",
             "done" -> Icons.Outlined.Adjust
             "blocked" -> Icons.Outlined.ErrorOutline
@@ -94,14 +102,16 @@ private fun ProjectItem(vm: Workspace, machine: String, p: Project, level: Int) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                icon,
-                null,
-                Modifier.size(if (t?.state in listOf("idle", "live")) 10.dp else 19.dp),
-                tint =
-                    if (t?.state == "done" || t?.state == "ready") colors.secondary
-                    else colors.primary,
-            )
+            if (p.terminals.any { it.state == "working" }) WorkingSpinner()
+            else
+                Icon(
+                    icon,
+                    null,
+                    Modifier.size(if (t?.state in listOf("idle", "live")) 10.dp else 19.dp),
+                    tint =
+                        if (t?.state == "done" || t?.state == "ready") colors.secondary
+                        else colors.primary,
+                )
         }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
             Text(
@@ -209,6 +219,10 @@ fun TerminalPicker(vm: Workspace, modifier: Modifier) {
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (vm.terminal?.state == "working") {
+                WorkingSpinner()
+                Spacer(Modifier.width(9.dp))
+            }
             Title(vm.project?.name ?: "Select a project", vm.terminal?.caption.orEmpty())
             if (more)
                 Icon(
@@ -308,12 +322,15 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
                                 Modifier.clickable { expanded = !expanded }.heightIn(min = 44.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    Icons.Outlined.Terminal,
-                                    null,
-                                    Modifier.size(17.dp),
-                                    tint = colors.onSurfaceVariant,
-                                )
+                                if ("running" in m.states && vm.terminal?.state == "working")
+                                    WorkingSpinner()
+                                else
+                                    Icon(
+                                        Icons.Outlined.Terminal,
+                                        null,
+                                        Modifier.size(17.dp),
+                                        tint = colors.onSurfaceVariant,
+                                    )
 
                                 Text(
                                     m.summary,
@@ -433,14 +450,23 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
                 { key(vm.target) { AgentActions(vm) } }
             },
         trailingIcon = {
-            IconButton(
-                enabled = enabled,
-                onClick = { vm.change(if (task) "add" else "send", draft, source = source) },
-            ) {
-                Icon(
-                    if (task) Icons.Outlined.Add else Icons.Outlined.ArrowUpward,
-                    if (task) "Add task" else "Send",
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (
+                    !task && vm.terminal?.canStop(if (vm.demo) "demo" else vm.data.session) == true
+                ) {
+                    IconButton(enabled = !vm.busy, onClick = { vm.change("stop") }) {
+                        Icon(Icons.Outlined.StopCircle, "Stop agent", tint = colors.primary)
+                    }
+                }
+                IconButton(
+                    enabled = enabled,
+                    onClick = { vm.change(if (task) "add" else "send", draft, source = source) },
+                ) {
+                    Icon(
+                        if (task) Icons.Outlined.Add else Icons.Outlined.ArrowUpward,
+                        if (task) "Add task" else "Send",
+                    )
+                }
             }
         },
     )

@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc6
+# Herdr Zen for Android · 1.0.0-rc7
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -63,6 +63,9 @@ until you connect. Demo edits are temporary.
   names, not arguments. Very large individual log records may be skipped.
   When history cannot be verified, open Terminal explicitly. Chat never displays raw terminal output. Send submits immediately after checking the displayed session.
   Hosted chats use the local chat protocol; terminal agents use `hc send`.
+  Spinners mark working projects, the active chat and running tool groups.
+  **Stop** interrupts the verified working session (host `abort` or `hc interrupt`)
+  without sending the draft or closing the project. Update the bridge first.
   Tool groups show live counts and individual results when the provider records them.
   On phones swipe left or right between **Projects → Chat → Todo → Status**.
   Tap **⋮** to jump directly or open Files and Changes. Terminal, editors and
@@ -102,7 +105,10 @@ until you connect. Demo edits are temporary.
   missed. Android can stop monitoring earlier; stopping the app ends it.
 - **Status** shows the SSH connection, project and working agent counts,
   and shortcuts to Changes and Field Notes. Usage bars show **remaining**
-  quota when the desktop publishes fresh readings. Appearance, machine
+  quota when the desktop publishes fresh readings. For Antigravity the bridge
+  runs `agy usage --json` on the SSH computer if available, caching only the
+  formatted quota labels and percentages for two minutes. Disabled windows
+  are omitted. Appearance, machine
   connections, notifications, releases and disconnect are under Preferences.
 - At 600 dp the projects panel fits beside chat. At 840 dp the right panel also
   opens by default and **Split terminal** attaches a second live terminal.
@@ -124,7 +130,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc6.apk"
+./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc7.apk"
 ```
 
 The signing script creates a private key and password on first use in

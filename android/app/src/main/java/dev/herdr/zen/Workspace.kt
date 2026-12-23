@@ -30,7 +30,13 @@ private fun example(target: Target) =
         branch = "main",
         cwd = "~/projects/${target.project}",
         revision = "demo",
-        usage = listOf("Codex 5h · 82% left", "Claude 7d · 64% left"),
+        usage =
+            listOf(
+                "Codex 5h · 82% left",
+                "Claude 7d · 64% left",
+                "Antigravity Gemini 5h · 80% left",
+                "Antigravity Claude/GPT 7d · 46% left",
+            ),
         files = listOf("src/main.kt", "tests/Layout.kt", "TODO.md"),
         changes = listOf("M src/main.kt", "M tests/Layout.kt"),
         tasks =
@@ -521,7 +527,23 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun change(op: String, text: String = "", task: Task? = null, source: Page = page) {
         if (busy) return
         val selected = target
+        if (op == "stop" && terminal?.canStop(if (demo) "demo" else data.session) != true) return
         if (demo) {
+            if (op == "stop") {
+                machines[selected.machine] =
+                    machines[selected.machine].orEmpty().map { p ->
+                        if (p.id != selected.project) p
+                        else
+                            p.copy(
+                                terminals =
+                                    p.terminals.map {
+                                        if (it.address == selected.terminal) it.copy(state = "idle")
+                                        else it
+                                    }
+                            )
+                    }
+                return
+            }
             data =
                 when (op) {
                     "toggle",
@@ -544,7 +566,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             selected.request(op).put("revision", data.revision).put("todoPath", data.todoPath)
         if (task != null) request.put("line", task.line)
         request.put("text", text)
-        if (op == "send") {
+        if (op == "send" || op == "stop") {
             if (data.session.isBlank() || terminal?.isAgent != true) return
             request.put("session", data.session)
         }
@@ -552,8 +574,16 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 gate.withLock {
+                    if (
+                        op == "stop" &&
+                            (selected != target ||
+                                ssh !== connections[selected.machine] ||
+                                data.session != request.getString("session") ||
+                                terminal?.state != "working")
+                    )
+                        return@launch
                     withContext(Dispatchers.IO) { check(ssh.request(request).getBoolean("ok")) }
-                    if (task == null && drafts[selected to source] == text)
+                    if (op != "stop" && task == null && drafts[selected to source] == text)
                         drafts.remove(selected to source)
                 }
                 if (selected == target) refresh(true)

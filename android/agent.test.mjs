@@ -73,6 +73,17 @@ def chunk(data=image,**args):
 function check(name, code) {
   test(name, () => execFileSync('python3', ['-c', fixture + code], { cwd: new URL('.', import.meta.url) }));
 }
+check('abort requires the matching active session without a dialog', `
+a=dict(session=g['_session'](path,'pi'))
+rejected('stop',**a)
+snapshot.update(dialog=None)
+rejected('stop',session='wrong')
+rejected('stop')
+call('stop',**a)
+assert len(sent)==1 and sent[0]['op']=='abort'
+snapshot.update(phase='idle')
+rejected('stop',**a)
+`);
 check('text sends once to the verified host, never through an active dialog', `
 a=dict(text='test', session=g['_session'](path,'pi'))
 rejected('message',**a)

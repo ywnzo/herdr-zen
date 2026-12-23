@@ -42,6 +42,9 @@ val Terminal.isAgent
         chat ||
             agent.lowercase() in
                 setOf("pi", "codex", "claude", "claude_code", "claude-code", "claude code")
+
+fun Terminal.canStop(session: String) = isAgent && state == "working" && session.isNotBlank()
+
 val Terminal.display
     get() =
         when (agent.lowercase()) {

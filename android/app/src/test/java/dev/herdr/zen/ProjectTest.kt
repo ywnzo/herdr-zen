@@ -6,6 +6,15 @@ import org.junit.Test
 
 class ProjectTest {
     @Test
+    fun stopNeedsAnActiveVerifiedAgent() {
+        val t = Terminal("t1", "Pi", "pi", "working")
+        assertTrue(t.canStop("verified"))
+        assertFalse(t.canStop(""))
+        assertFalse(t.copy(state = "idle").canStop("verified"))
+        assertFalse(t.copy(agent = "bash", name = "shell").canStop("verified"))
+    }
+
+    @Test
     fun swipePagesKeepInteractiveTerminalAndFileEditorSeparate() {
         assertEquals(listOf(Page.Projects, Page.Chat, Page.Todo, Page.Status), swipePages)
         assertFalse(Page.Terminal in swipePages)

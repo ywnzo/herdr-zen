@@ -439,13 +439,57 @@ def update_todo(directory, path, locks, request):
 HELPERS = Path(__file__).resolve().parent
 
 
-def usage():
-    # Use only already-published desktop quota windows. Never query provider APIs.
-    path = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "herdr-app/shared.json"
+def agy_windows(groups):
     values = []
+    for group in groups:
+        label = {"Gemini Models": "Gemini", "Claude and GPT models": "Claude/GPT"}.get(group["name"])
+        for bucket in group["buckets"]:
+            window = {"weekly": "7d", "5h": "5h"}.get(bucket.get("window"))
+            left = bucket.get("remaining_fraction")
+            if (label and window and not bucket.get("disabled")
+                    and type(left) in (float, int) and 0 <= left <= 1):
+                values.append(f"Antigravity {label} {window} · {int(100 * left + .5)}% left")
+    return values
+
+
+def agy_usage():
+    # Bridge processes are short lived. Cache only the formatted readings, not CLI output.
+    try:
+        folder = Path.home() / ".cache/herdr-zen"
+        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        cache = folder / "agy-usage.json"
+        fd = os.open(cache, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "r+") as stream:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+                return []
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if st.st_size and st.st_size < 4096 and 0 <= time.time() - st.st_mtime < 120:
+                values = json.load(stream)
+                return values if isinstance(values, list) and all(isinstance(v, str) for v in values) else []
+            values = []
+            try:
+                raw = subprocess.check_output(["agy", "usage", "--json"], cwd=Path.home(),
+                    stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+                doc = json.loads(raw)
+                if doc["status"] == "SUCCESS":
+                    values = agy_windows(doc["command"]["data"]["groups"])
+            except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError, AttributeError):
+                pass
+            stream.seek(0)
+            stream.truncate()
+            json.dump(values, stream)
+            return values
+    except (OSError, ValueError):
+        return []
+
+
+def usage():
+    path = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "herdr-app/shared.json"
+    values = agy_usage()
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
-            return []
+            return values
         snapshot = json.loads(path.read_bytes()).get("usage-bar.snapshot", {})
         for provider in ("codex", "claude", "cursor"):
             record = snapshot.get(provider) or {}
@@ -485,7 +529,7 @@ def handle(request):
         except ValueError as exc:
             raise BridgeError(str(exc)) from exc
     file_ops = ("browse", "open", "save", "diff", "create", "rename", "deleteFile", "git")
-    if op not in ("list", "read", "send", "toggle", "add", "edit", "delete", "move", "category", "drop", "agent", "history", *file_ops):
+    if op not in ("list", "read", "send", "stop", "toggle", "add", "edit", "delete", "move", "category", "drop", "agent", "history", *file_ops):
         raise BridgeError("Unknown operation")
     projects, spaces, owners, live = inventory()
     if op == "list":
@@ -502,20 +546,27 @@ def handle(request):
         row = live[address]
         return dict(**conversation(row, request.get("cursor")),
                     state=(row.get("status") or {}).get("state") or "live")
-    if op == "send":
+    if op in ("send", "stop"):
         text = request.get("text")
-        if not isinstance(text, str) or not text.strip() or "\0" in text:
+        if op == "send" and (not isinstance(text, str) or not text.strip() or "\0" in text):
             raise BridgeError("Expected message text")
         row = live[address]
         if (row.get("labels") or {}).get("herdr-chat.chat"):
             try:
                 return runpy.run_path(str(HELPERS / "agent.py"))["handle"](row, dict(
-                    action="message", text=text, session=request.get("session")))
+                    action="stop" if op == "stop" else "message", text=text, session=request.get("session")))
             except ValueError as exc:
                 raise BridgeError("Chat unavailable or awaiting approval; refresh before retrying") from exc
         if not request.get("session") or conversation(row).get("session") != request["session"]:
             raise BridgeError("Agent session changed; refresh first")
-        run("hc", "send", "--", address, text)
+        if op == "stop":
+            if (row.get("status") or {}).get("state") != "working":
+                raise BridgeError("Agent is no longer working")
+            result = json.loads(run("hc", "interrupt", "--timeout", "3", "--json", "--", address))
+            if result.get("outcome") not in ("stopped", "exited"):
+                raise BridgeError("Stop not confirmed; check the terminal")
+        else:
+            run("hc", "send", "--", address, text)
         return {"ok": True}
     root = project_root(spaces[key])
     if op in file_ops:

@@ -211,7 +211,10 @@ def _host(row, request, owner, meta, sock, stream):
         return result
     if action == 'reference':
         return dict(path=str(_upload(owner, request)))
-    if action == 'message':
+    if action == 'stop':
+        _require(state['phase'] == 'working' and state['dialog'] is None)
+        op = dict(op='abort')
+    elif action == 'message':
         text = request['text']
         _require(state['dialog'] is None and isinstance(text, str) and text.strip()
                  and len(text) <= 8000 and '\0' not in text)
@@ -255,7 +258,7 @@ def handle(row, request):
         action = request['action']
         if meta and request.get('session'):
             _require(meta['session'] == request['session'])
-        if action == 'message':
+        if action in ('message', 'stop'):
             _require(meta and request.get('session') == meta['session'] and meta['session'])
         elif action != 'status':
             _require(request['owner'] == owner)
