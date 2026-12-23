@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ACTION, powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
+import { projectSleepPlan, ACTION, powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
 import { zenOperation, hostQuiet, verifiedFile, childFree } from './chat-skin/host-sleep.mjs';
 
 const state = { provider:'pi', phase:'idle', sessionFile:'/saved', queue:{steering:[],followUp:[]} };
@@ -56,6 +56,27 @@ test('30 minute uninterrupted inactivity, keep awake, Never and automatic wake',
   v.store.state.zenSleeping=true;
   await tick(0); await tick(0,true); await tick(0,true);
   assert.deepEqual(calls,["zen_sleep","zen_wake"]);
+});
+
+test('project sleep spans tabs, skips protected sessions and never adds new targets after confirmation',()=>{
+  const rows=["pi","codex","pi","pi","pi","pi","pi","pi","pi","pi","pi","pi","pi"];
+  const agents=rows.map((app,i)=>({app,address:"t"+i,space:i===3?"other":"s",tab:"tab"+i,
+    pane:"p"+i,status:i===1?"done":i===4?"working":"idle"}));
+  const terms=agents.map(({address},created_ms)=>({address,created_ms,labels:{}}));
+  terms[5].parent="t0";
+  terms[6].labels["herdr-zen.sleep"]="token";
+  terms[7].labels["herdr-chat.tui"]="linked";
+  for(const i of [2,8,9,10,11]){
+    terms[i].labels["herdr-chat.chat"]="k"+i;
+    terms[i].argv=[i===8?"/bin/herdr-chat-host":"/mods/herdr-zen-chat/herdr-chat-host/main.js"];
+  }
+  terms[11].argv=["/bin/sh"];
+  agents[12].address=terms[12].address="remote/t12";
+  const plan=confirmed=>projectSleepPlan("s",agents,terms,k=>[KEEP+"k9","herdr-zen.sleeping.k10"].includes(k),confirmed);
+  const snapshot=plan();
+  assert.deepEqual(snapshot.map(t=>[t.address,t.action]),[["t0","terminal"],["t1","terminal"],["t2","sleep"],["t8","upgrade"]]);
+  agents[4].status="idle"; agents[1].space="other"; terms[2].created_ms++; agents[8].status="working";
+  assert.deepEqual(plan(snapshot),[snapshot[0]]);
 });
 
 test('legacy restart is explicit, guarded and sleeps only the same conversation', async()=>{

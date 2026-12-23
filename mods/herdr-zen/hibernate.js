@@ -3,6 +3,31 @@ export const KEEP = "herdr-zen.keep-awake.";
 export const SLEEP = "herdr-zen.sleeping.";
 export const ACTION = "herdr-zen.power-request.";
 
+// Snapshot only identities, not terminal argv or chat contents, for confirmation.
+export function projectSleepPlan(space, agents, terminals, shared, confirmed) {
+  const byAddress = new Map(terminals.map(t => [t.address, t]));
+  const targets = [];
+  for (const {space: owner, address, pane, status, app} of agents) {
+    if (owner !== space || address.includes("/") || !["idle", "done"].includes(status)) continue;
+    const term = byAddress.get(address);
+    if (!term || term.parent || !Number.isSafeInteger(term.created_ms)) continue;
+    const labels = term.labels ?? {};
+    if (labels["herdr-zen.sleep"] || labels["herdr-chat.tui"] || labels["herdr-chat.zen-tui"]) continue;
+    const chat = labels["herdr-chat.chat"] || null;
+    let action = "terminal";
+    if (chat) {
+      if (shared(KEEP + chat) || shared(SLEEP + chat)) continue;
+      if (term.argv?.some(a => a.endsWith("/herdr-zen-chat/herdr-chat-host/main.js"))) action = "sleep";
+      else if (term.argv?.some(a => a.endsWith("/herdr-chat-host"))) action = "upgrade";
+      else continue;
+    } else if (!pane || !["pi", "codex"].includes(app)) continue;
+    const target = {address, pane, created:term.created_ms, chat, action};
+    if (!confirmed || confirmed.some(old => Object.keys(target).every(k => target[k] === old[k])))
+      targets.push(target);
+  }
+  return targets;
+}
+
 export function sleepDelay(minutes) {
   return ([0, 15, 30, 60].includes(minutes) ? minutes : 30) * 60000;
 }
@@ -63,7 +88,11 @@ export function powerTick(v, cx, shown, api) {
   if (Boolean(shared(SLEEP + key)) !== sleeping) setShared(SLEEP + key, sleeping);
   const request = shared(ACTION + key);
   let action = request?.address === addr && request.until > now ? request.action : null;
-  if (action) setShared(ACTION + key, null);
+  if (action) {
+    setShared(ACTION + key, null);
+    if (request.project && (shared(KEEP + key) ||
+        !agents().some(a => a.address === addr && a.space === request.project))) return;
+  }
   const opened = shown && !v.zenShown;
   v.zenShown = shown;
   if (v.zenPowerPending) return;

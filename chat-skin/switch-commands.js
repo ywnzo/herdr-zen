@@ -1,5 +1,5 @@
 import { View, div } from "gpui-kit";
-import { appHome, exec, checking, focused, hc, nextCommand, notify, panes, run, terminals } from "herdr";
+import { agents, appHome, exec, checking, focused, hc, nextCommand, notify, panes, run, terminals } from "herdr";
 import { continueAsChat } from "./continue.js";
 import { readRegistry } from "./connection.js";
 import { finishReturn, switchError, paneSelector, planReturn, switchTarget } from "./switch-target.js";
@@ -34,7 +34,9 @@ export default class extends View {
         const command = await nextCommand();
         try {
           if (command.startsWith("sleep:")) {
-            const [, slot, address, created] = command.split(":");
+            const [, slot, address, created, project] = command.split(":");
+            if (project && !agents().some(a => a.space === project && a.address === address &&
+                a.pane === slot && ["idle", "done"].includes(a.status))) continue;
             if (panes().some(p => p.pane === slot && p.terminal === address))
               await this.terminalPower(["sleep", slot, address, created]);
             else notify({ title: "The terminal pane changed. Try again." });

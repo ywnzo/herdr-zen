@@ -19,7 +19,7 @@ import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 import { FolderSync } from "./folder-sync.js";
-import { ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
+import { projectSleepPlan, ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
 import { SessionMemory } from "./session-memory.js";
 
 const MOD = "herdr-zen";
@@ -85,8 +85,8 @@ function sleepChat(address) {
   return term.labels?.["herdr-chat.chat"];
 }
 
-function requestPower(chat, address, action) {
-  setShared(ACTION + chat, { action, address, until: Date.now() + 5000 });
+function requestPower(chat, address, action, project = null) {
+  setShared(ACTION + chat, { action, address, project, until: Date.now() + 5000 });
 }
 
 function icon(name, size, color) {
@@ -311,6 +311,17 @@ export default class ZenSidebar extends View {
       [title, () => leave(`${MOD}.reopen-agent:${key}`)]);
     if (menu.kind === "timeout") return [15, 30, 60, 0].map(minutes =>
       [minutes ? `After ${minutes} minutes` : "Never", () => setShared(TIMEOUT, minutes)]);
+    if (menu.kind === "project-sleep") return [
+      ["Cancel", () => {}],
+      ["Hibernate project", () => {
+        const targets = projectSleepPlan(menu.id, agents(), terminals(), shared, menu.targets);
+        if (!targets.length) return notify({ title: "No eligible sessions left in this project." });
+        for (const t of targets) {
+          if (t.chat) requestPower(t.chat, t.address, t.action, menu.id);
+          else run(`herdr-zen-chat-switch.sleep:${t.pane}:${t.address}:${t.created}:${menu.id}`);
+        }
+      }],
+    ];
     if (menu.kind === "upgrade") return [
       ["Cancel", () => {}],
       ["Restart and hibernate", () => requestPower(menu.chat, menu.id, "upgrade")],
@@ -385,6 +396,13 @@ export default class ZenSidebar extends View {
         ...(index >= 0 && index < count - 1 ? [["Move down", cx => move(1, cx)]] : []),
         ...(!workspace && sessions.some(agent => agent.space === space.id && agent.status === "idle" && !agent.focused)
           ? [[showIdle(space.id) ? "Hide idle sessions" : "Show idle sessions", () => toggleIdle(space.id)]] : []),
+        ...(!space.machine ? [["Hibernate project…", () => {
+          const targets = projectSleepPlan(space.id, agents(), terminals(), shared);
+          if (!targets.length) return notify({ title: "No eligible idle sessions in this project." });
+          workspace?.close();
+          openOverlay({ mod: MOD, kind: "dialog", width: 360,
+            props: { menu: { kind: "project-sleep", id: space.id, name: space.name, targets } } });
+        }]] : []),
         ["Close project…", () => leave(`${MOD}.close-agent-project:${space.id}`), "danger"],
       ];
     }
@@ -427,6 +445,14 @@ export default class ZenSidebar extends View {
       items[index]?.[1](cx);
     };
     return v_flex().id("zen-context").track_focus(this.menuFocus).w_full().p(4).gap(1)
+      .when(menu.kind === "project-sleep", el => el.child(v_flex().p(10).gap(6)
+        .child(div().font_semibold().truncate().child(`Hibernate ${menu.name}?`))
+        .child(div().text_size(13).text_color(t.muted).child(
+          `Try to hibernate ${menu.targets.length} idle session${menu.targets.length === 1 ? "" : "s"} across all tabs. Busy sessions and chats marked Keep awake stay running.`))
+        .when(menu.targets.some(t => t.action === "terminal"), box => box.child(div().text_size(13)
+          .child("Unsent terminal input and terminal state will be lost.")))
+        .when(menu.targets.some(t => t.action === "upgrade"), box => box.child(div().text_size(13)
+          .child("Older chats will restart from saved history. Don’t send messages during restart.")))))
       .when(menu.kind === "upgrade", el => el.child(v_flex().p(10).gap(6)
         .child(div().font_semibold().child("Restart this chat once?"))
         .child(div().text_size(13).text_color(t.muted).child("Zen will reopen the saved conversation in this pane with hibernation enabled. In-memory agent state will be lost. Don’t send messages during restart."))))
