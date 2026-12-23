@@ -30,6 +30,7 @@ private fun example(target: Target) =
         branch = "main",
         cwd = "~/projects/${target.project}",
         revision = "demo",
+        usage = listOf("Codex 5h · 82% left", "Claude 7d · 64% left"),
         files = listOf("src/main.kt", "tests/Layout.kt", "TODO.md"),
         changes = listOf("M src/main.kt", "M tests/Layout.kt"),
         tasks =

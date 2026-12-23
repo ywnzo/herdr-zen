@@ -137,7 +137,7 @@ private fun ProjectItem(vm: Workspace, machine: String, p: Project, level: Int) 
 }
 
 @Composable
-fun Projects(vm: Workspace) {
+fun Projects(vm: Workspace, phone: Boolean = false) {
     val total = vm.machines.values.sumOf { it.size }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -147,7 +147,8 @@ fun Projects(vm: Workspace) {
                     "${vm.machines.size} ${if(vm.machines.size==1)"machine" else "machines"} · $total projects"
                 else "",
             )
-            if (this@BoxWithConstraints.maxWidth >= 300.dp)
+            if (phone) PhoneMenu(vm, Page.Projects)
+            else if (this@BoxWithConstraints.maxWidth >= 300.dp)
                 Tool(
                     "Switch theme",
                     if (vm.paper) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
@@ -446,9 +447,10 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
 }
 
 @Composable
-fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
+fun ColumnScope.Inspector(vm: Workspace, page: Page, phone: Boolean = false, close: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Title(page.name, vm.project?.name.orEmpty())
+        if (phone) PhoneMenu(vm, page)
         Tool("Close", Icons.Outlined.Close, action = close)
     }
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -457,49 +459,7 @@ fun ColumnScope.Inspector(vm: Workspace, page: Page, close: () -> Unit) {
                 key(vm.target) { TaskList(vm, Modifier.weight(1f)) }
                 Composer(vm, Page.Todo, "New task")
             }
-            Page.Status ->
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Text(
-                        if (vm.demo) "Demo · sample data only" else "SSH · ${vm.target.machine}",
-                        color = colors.secondary,
-                    )
-                    Text(vm.terminal?.caption.orEmpty())
-                    Text(vm.data.cwd, fontSize = 14.sp)
-                    Text(
-                        "${vm.data.branch.ifBlank{"No branch"}}  ·  ${vm.data.changes.size} changes"
-                    )
-                    Text("${vm.data.tasks.count{!it.done}} open tasks")
-                    vm.data.usage.forEach { Text(it, color = colors.secondary) }
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    val version = remember {
-                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                    }
-                    val links = androidx.compose.ui.platform.LocalUriHandler.current
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                    links.openUri("https://github.com/ywnzo/herdr-zen/releases")
-                                }
-                                .onFailure { vm.error = "No browser available" }
-                        }
-                    ) {
-                        Text("Releases · installed $version")
-                    }
-                    TextButton(onClick = { vm.theme() }) {
-                        Text(if (vm.paper) "Use Kiln" else "Use Paper")
-                    }
-                    TextButton(onClick = { vm.connecting = true }) { Text("Connect machine") }
-                    if (!vm.demo) {
-                        WatchButton(vm)
-                        TextButton(onClick = { vm.refresh(true) }) { Text("Refresh projects") }
-                        TextButton(enabled = !vm.busy, onClick = { vm.disconnect() }) {
-                            Text("Disconnect all")
-                        }
-                    }
-                }
+            Page.Status -> StatusPage(vm) { if (phone) vm.page = it else vm.panel = it }
             else ->
                 key(vm.target, page) { FileBrowser(vm, page, Modifier.weight(1f).fillMaxWidth()) }
         }

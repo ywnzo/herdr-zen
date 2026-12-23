@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
@@ -250,144 +251,179 @@ private fun App(vm: Workspace) {
                     }
                     Grip { leftSize = (left + it).coerceIn(178f, width * .32f) }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    when (page) {
-                        Page.Projects -> Projects(vm)
-                        Page.Chat,
-                        Page.Terminal -> {
-                            val singleBar =
-                                width -
-                                    (if (showLeft) left else 0f) -
-                                    (if (showRight) right else 0f) >= 540
-                            @Composable
-                            fun PanelTools(close: () -> Unit = {}) {
-                                if (wide && !vm.demo) {
-                                    var menu by remember { mutableStateOf(false) }
-                                    Box {
-                                        Tool(
-                                            "Split terminal",
-                                            Icons.Outlined.VerticalSplit,
-                                            vm.split != null,
-                                        ) {
-                                            menu = true
-                                        }
-                                        DropdownMenu(menu, { menu = false }) {
-                                            var any = false
-                                            vm.machines.forEach { (machine, projects) ->
-                                                projects.forEach { project ->
-                                                    project.terminals.forEach { t ->
-                                                        val next =
-                                                            Target(machine, project.id, t.address)
-                                                        if (next != vm.target) {
-                                                            any = true
-                                                            DropdownMenuItem(
-                                                                text = {
-                                                                    Text(
-                                                                        "${project.name} · ${project.sessionName(t)}\n$machine"
-                                                                    )
-                                                                },
-                                                                onClick = {
-                                                                    close()
-                                                                    vm.split = next
-                                                                    vm.right = false
-                                                                    vm.sidebar = false
-                                                                    menu = false
-                                                                },
-                                                            )
+                @Composable
+                fun Content(page: Page) {
+                    Column(Modifier.fillMaxSize()) {
+                        when (page) {
+                            Page.Projects -> Projects(vm, phone = true)
+                            Page.Chat,
+                            Page.Terminal -> {
+                                val singleBar =
+                                    width -
+                                        (if (showLeft) left else 0f) -
+                                        (if (showRight) right else 0f) >= 540
+                                @Composable
+                                fun PanelTools(close: () -> Unit = {}) {
+                                    if (wide && !vm.demo) {
+                                        var menu by remember { mutableStateOf(false) }
+                                        Box {
+                                            Tool(
+                                                "Split terminal",
+                                                Icons.Outlined.VerticalSplit,
+                                                vm.split != null,
+                                            ) {
+                                                menu = true
+                                            }
+                                            DropdownMenu(menu, { menu = false }) {
+                                                var any = false
+                                                vm.machines.forEach { (machine, projects) ->
+                                                    projects.forEach { project ->
+                                                        project.terminals.forEach { t ->
+                                                            val next =
+                                                                Target(
+                                                                    machine,
+                                                                    project.id,
+                                                                    t.address,
+                                                                )
+                                                            if (next != vm.target) {
+                                                                any = true
+                                                                DropdownMenuItem(
+                                                                    text = {
+                                                                        Text(
+                                                                            "${project.name} · ${project.sessionName(t)}\n$machine"
+                                                                        )
+                                                                    },
+                                                                    onClick = {
+                                                                        close()
+                                                                        vm.split = next
+                                                                        vm.right = false
+                                                                        vm.sidebar = false
+                                                                        menu = false
+                                                                    },
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
+                                                if (!any)
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                "Open another terminal on desktop first"
+                                                            )
+                                                        },
+                                                        enabled = false,
+                                                        onClick = {},
+                                                    )
                                             }
-                                            if (!any)
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            "Open another terminal on desktop first"
-                                                        )
-                                                    },
-                                                    enabled = false,
-                                                    onClick = {},
-                                                )
+                                        }
+                                    }
+                                    listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
+                                        Tool(p.name, p.symbol(), showRight && vm.panel == p) {
+                                            close()
+                                            panel(p)
                                         }
                                     }
                                 }
-                                listOf(Page.Files, Page.Changes, Page.Todo).forEach { p ->
-                                    Tool(p.name, p.symbol(), showRight && vm.panel == p) {
-                                        close()
-                                        panel(p)
-                                    }
-                                }
-                            }
-                            Row(
-                                Modifier.fillMaxWidth().padding(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (!phone && !vm.zen)
-                                    Tool(
-                                        "Toggle projects",
-                                        Icons.AutoMirrored.Outlined.ViewSidebar,
-                                        showLeft,
-                                    ) {
-                                        vm.sidebar = !showLeft
-                                        if (!wide) vm.right = false
-                                    }
-                                TerminalPicker(vm, Modifier.weight(1f))
-                                val other = if (page == Page.Chat) Page.Terminal else Page.Chat
-                                Tool("Switch to $other", other.symbol()) { vm.page = other }
-                                if (!vm.zen && singleBar) PanelTools()
-                                else if (!vm.zen) {
-                                    var more by remember { mutableStateOf(false) }
-                                    Box {
-                                        Tool("Workspace tools", Icons.Outlined.MoreVert) {
-                                            more = true
-                                        }
-                                        DropdownMenu(more, { more = false }) {
-                                            Row { PanelTools { more = false } }
-                                        }
-                                    }
-                                }
-                                Tool(
-                                    if (vm.zen) "Exit Zen Mode" else "Zen Mode",
-                                    if (vm.zen) Icons.Outlined.FullscreenExit
-                                    else Icons.Outlined.Fullscreen,
+                                Row(
+                                    Modifier.fillMaxWidth().padding(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    vm.zen = !vm.zen
-                                }
-                            }
-
-                            val split = vm.split
-                            val peer = split?.let { vm.connection(it) }
-                            Row(Modifier.weight(1f)) {
-                                Column(Modifier.weight(1f)) { Conversation(vm, page) }
-                                if (wide && !vm.zen && split != null && peer != null) {
-                                    Column(Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            val p =
-                                                vm.machines[split.machine]?.find {
-                                                    it.id == split.project
-                                                }
-                                            val t =
-                                                p?.terminals?.find { it.address == split.terminal }
-                                            Title(
-                                                p?.name ?: "Terminal",
-                                                if (t != null) p.sessionName(t) else split.machine,
-                                            )
-                                            Tool("Close split", Icons.Outlined.Close) {
-                                                vm.split = null
+                                    if (!phone && !vm.zen)
+                                        Tool(
+                                            "Toggle projects",
+                                            Icons.AutoMirrored.Outlined.ViewSidebar,
+                                            showLeft,
+                                        ) {
+                                            vm.sidebar = !showLeft
+                                            if (!wide) vm.right = false
+                                        }
+                                    TerminalPicker(vm, Modifier.weight(1f))
+                                    val other = if (page == Page.Chat) Page.Terminal else Page.Chat
+                                    Tool("Switch to $other", other.symbol()) { vm.page = other }
+                                    if (phone && !vm.zen) PhoneMenu(vm, page)
+                                    else if (!vm.zen && singleBar) PanelTools()
+                                    else if (!vm.zen) {
+                                        var more by remember { mutableStateOf(false) }
+                                        Box {
+                                            Tool("Workspace tools", Icons.Outlined.MoreVert) {
+                                                more = true
+                                            }
+                                            DropdownMenu(more, { more = false }) {
+                                                Row { PanelTools { more = false } }
                                             }
                                         }
-                                        LiveTerminal(
-                                            peer,
-                                            split,
-                                            vm.paper,
-                                            Modifier.weight(1f).fillMaxWidth(),
-                                        )
+                                    }
+                                    Tool(
+                                        if (vm.zen) "Exit Zen Mode" else "Zen Mode",
+                                        if (vm.zen) Icons.Outlined.FullscreenExit
+                                        else Icons.Outlined.Fullscreen,
+                                    ) {
+                                        vm.zen = !vm.zen
+                                    }
+                                }
+
+                                val split = vm.split
+                                val peer = split?.let { vm.connection(it) }
+                                Row(Modifier.weight(1f)) {
+                                    Column(Modifier.weight(1f)) { Conversation(vm, page) }
+                                    if (wide && !vm.zen && split != null && peer != null) {
+                                        Column(Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                val p =
+                                                    vm.machines[split.machine]?.find {
+                                                        it.id == split.project
+                                                    }
+                                                val t =
+                                                    p?.terminals?.find {
+                                                        it.address == split.terminal
+                                                    }
+                                                Title(
+                                                    p?.name ?: "Terminal",
+                                                    if (t != null) p.sessionName(t)
+                                                    else split.machine,
+                                                )
+                                                Tool("Close split", Icons.Outlined.Close) {
+                                                    vm.split = null
+                                                }
+                                            }
+                                            LiveTerminal(
+                                                peer,
+                                                split,
+                                                vm.paper,
+                                                Modifier.weight(1f).fillMaxWidth(),
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            else -> Inspector(vm, page, phone = true) { vm.page = Page.Chat }
                         }
-                        else -> Inspector(vm, page) { vm.page = Page.Chat }
                     }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    if (phone && !vm.zen && page in swipePages) {
+                        val pager =
+                            rememberPagerState(initialPage = swipePages.indexOf(page)) {
+                                swipePages.size
+                            }
+                        LaunchedEffect(page, pager) {
+                            val index = swipePages.indexOf(page)
+                            if (pager.settledPage != index) pager.scrollToPage(index)
+                            snapshotFlow { pager.settledPage }
+                                .collect { settled ->
+                                    if (vm.page == page && settled != index)
+                                        vm.page = swipePages[settled]
+                                }
+                        }
+                        HorizontalPager(
+                            state = pager,
+                            modifier = Modifier.fillMaxSize(),
+                            key = { swipePages[it].name },
+                        ) { index ->
+                            Content(swipePages[index])
+                        }
+                    } else Content(page)
                 }
                 if (showRight) {
                     Grip { rightSize = (right - it).coerceIn(205f, width * .38f) }
@@ -400,21 +436,7 @@ private fun App(vm: Workspace) {
                     }
                 }
             }
-            if (!vm.zen && phone)
-                NavigationBar(
-                    containerColor = colors.surfaceContainer,
-                    windowInsets = WindowInsets(0),
-                ) {
-                    listOf(Page.Projects, Page.Chat, Page.Todo, Page.Status).forEach { p ->
-                        NavigationBarItem(
-                            selected = p == page || (p == Page.Chat && page == Page.Terminal),
-                            onClick = { vm.page = p },
-                            icon = { Icon(p.symbol(), null) },
-                            label = { Text(p.name) },
-                        )
-                    }
-                }
-            else if (!vm.zen)
+            if (!phone && !vm.zen)
                 Row(
                     Modifier.fillMaxWidth().background(colors.surfaceContainer),
                     verticalAlignment = Alignment.CenterVertically,

@@ -6,6 +6,21 @@ import org.junit.Test
 
 class ProjectTest {
     @Test
+    fun swipePagesKeepInteractiveTerminalAndFileEditorSeparate() {
+        assertEquals(listOf(Page.Projects, Page.Chat, Page.Todo, Page.Status), swipePages)
+        assertFalse(Page.Terminal in swipePages)
+        assertFalse(Page.Files in swipePages)
+    }
+
+    @Test
+    fun quotaLabelsUseRemainingNotConsumed() {
+        assertEquals(QuotaReading("Codex 5h", 83), quotaReading("Codex 5h · 83% left"))
+        assertEquals(QuotaReading("Claude 7d", 0), quotaReading("Claude 7d · 0% left"))
+        assertNull(quotaReading("Unknown"))
+        assertNull(quotaReading("Codex 5h · 104% left"))
+    }
+
+    @Test
     fun toolStatusUsesIndividualCalls() {
         val m =
             snapshot(

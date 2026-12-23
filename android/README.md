@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc5
+# Herdr Zen for Android · 1.0.0-rc6
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -64,7 +64,9 @@ until you connect. Demo edits are temporary.
   When history cannot be verified, open Terminal explicitly. Chat never displays raw terminal output. Send submits immediately after checking the displayed session.
   Hosted chats use the local chat protocol; terminal agents use `hc send`.
   Tool groups show live counts and individual results when the provider records them.
-  The ⋮ menu holds panel shortcuts on narrow screens.
+  On phones swipe left or right between **Projects → Chat → Todo → Status**.
+  Tap **⋮** to jump directly or open Files and Changes. Terminal, editors and
+  Zen Mode keep their own gestures; return to Chat to resume swiping.
 - **Terminal** attaches directly with `hc attach`. Keys go straight to the
   terminal without confirmation. Use the extra key row for control sequences.
   Attachment may resize the terminal seen on desktop. Leaving detaches but
@@ -98,8 +100,10 @@ until you connect. Demo edits are temporary.
   checks every 15 seconds and notifies privately on observed working-to-ready
   or idle transitions while you are away. Short runs between checks may be
   missed. Android can stop monitoring earlier; stopping the app ends it.
-- **Status** shows the machine, agent, branch, counts, Kiln/Paper preference
-  and fresh quota readings if the desktop Usage Bar publishes them.
+- **Status** shows the SSH connection, project and working agent counts,
+  and shortcuts to Changes and Field Notes. Usage bars show **remaining**
+  quota when the desktop publishes fresh readings. Appearance, machine
+  connections, notifications, releases and disconnect are under Preferences.
 - At 600 dp the projects panel fits beside chat. At 840 dp the right panel also
   opens by default and **Split terminal** attaches a second live terminal.
   Drag the dividers to resize. Fullscreen enters Zen Mode.
@@ -120,7 +124,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc5.apk"
+./sign-apk.sh "$HOME/Downloads/Herdr-Zen-1.0.0-rc6.apk"
 ```
 
 The signing script creates a private key and password on first use in
