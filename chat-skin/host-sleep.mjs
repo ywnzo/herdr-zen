@@ -46,6 +46,14 @@ export function childFree(pid, provider) {
   } catch { return false; }
 }
 
+// Preflight only: a legacy Chat host cannot run zen_sleep itself.
+export function legacyReady(pid, provider, file) {
+  if (!verifiedFile(file)) return false;
+  const agents = children(pid).filter(id =>
+    fs.readFileSync("/proc/" + id + "/comm", "utf8").trim() !== "hc");
+  return agents.length === 1 && childFree(Number(agents[0]), provider);
+}
+
 export function hostQuiet(h, file) {
   const s = h.state;
   return !!file && file === h.lockedFile && file === s.sessionFile && ["pi", "claude", "codex"].includes(s.provider)

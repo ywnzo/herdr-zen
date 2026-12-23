@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
+import { ACTION, powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
 import { zenOperation, hostQuiet, verifiedFile, childFree } from './chat-skin/host-sleep.mjs';
 
 const state = { provider:'pi', phase:'idle', sessionFile:'/saved', queue:{steering:[],followUp:[]} };
@@ -56,6 +56,34 @@ test('30 minute uninterrupted inactivity, keep awake, Never and automatic wake',
   v.store.state.zenSleeping=true;
   await tick(0); await tick(0,true); await tick(0,true);
   assert.deepEqual(calls,["zen_sleep","zen_wake"]);
+});
+
+test('legacy restart is explicit, guarded and sleeps only the same conversation', async()=>{
+  const agent={address:"t2",status:"done"}, calls=[], tasks=[], values=new Map();
+  const v={...view,chat:"key",placeFrom:"doc",myPane:()=>({pane:"p"}),
+    store:{loaded:true,state:{...state,sessionFile:"/saved.jsonl"}},
+    conn:{...view.conn,o:{},welcome:{host:{pid:45}},hostTerminal:()=>agent,req:async name=>calls.push(name)},
+    replaceHost:()=>calls.push("restart")};
+  const api={shared:k=>values.get(k),setShared:(k,val)=>values.set(k,val),agents:()=>[agent],terminals:()=>[],
+    notify:n=>calls.push(n.title),verify:async()=>true};
+  const tick=async(action)=>{
+    if(action) values.set(ACTION+"key",{action,address:agent.address,until:Date.now()+5000});
+    powerTick(v,{spawn:fn=>tasks.push(fn({notify(){}}))},false,api);
+    await Promise.all(tasks);
+  };
+  await tick(); await tick("sleep");
+  assert.deepEqual(calls,[]);
+  v.composer={value:"draft"}; await tick("upgrade");
+  assert.equal(calls.length,1); assert.ok(!calls.includes("restart"));
+  v.composer=view.composer; await tick("upgrade");
+  assert.equal(calls.at(-1),"restart");
+  agent.address="t3"; v.store.state.zenPower=true;
+  await tick(); await tick();
+  assert.equal(calls.at(-1),"zen_sleep");
+  v.store.state.zenPower=false; await tick("upgrade");
+  agent.address="t4"; v.store.state.zenPower=true; v.store.state.sessionFile="/different.jsonl";
+  await tick();
+  assert.equal(calls.filter(n=>n==="zen_sleep").length,1);
 });
 
 test('wake guards exact session identity and does not start a replacement file',async()=>{

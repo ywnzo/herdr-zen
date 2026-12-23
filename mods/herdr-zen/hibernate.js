@@ -17,8 +17,38 @@ export function quietChat(v, status, children) {
     && !v.picker && !v.replacing();
 }
 
+// Only a confirmed manual request may replace a pre-Zen host. Keep this
+// intent in the view, never in persisted config or across a view reload.
+function upgrade(v, cx, api, addr, now) {
+  const { sessionFile, provider } = v.store.state;
+  const pid = v.conn.welcome?.host?.pid;
+  const ready = () => {
+    const agent = api.agents().find(a => a.address === addr);
+    return !addr.includes("/") && v.conn.hostTerminal()?.address === addr
+      && v.conn.welcome?.host?.pid === pid && Number.isInteger(pid)
+      && v.store.state.sessionFile === sessionFile && v.store.state.provider === provider
+      && (!v.conn.o.session || v.conn.o.session === sessionFile)
+      && ["pi", "claude", "codex"].includes(provider)
+      && quietChat(v, agent?.status === "done" ? "idle" : agent?.status,
+        api.terminals().some(t => t.parent === addr && t.state === "live"));
+  };
+  if (!ready()) return api.notify({title:"Chat must be idle and saved, with no drafts or pending work."});
+  v.zenPowerPending = true;
+  cx.spawn(async context => {
+    try {
+      if (!await api.verify(v.chat, addr, pid, sessionFile, provider) || !ready())
+        throw new Error("Check the saved session and stop any child jobs first.");
+      v.zenUpgrade = {addr, sessionFile, provider, until:now + 60000};
+      v.replaceHost(v.conn.hostTerminal(), "hibernate", context);
+    } catch (e) {
+      v.zenUpgrade = null;
+      api.notify({title:"Could not restart chat", body:String(e)});
+    } finally { v.zenPowerPending = false; context.notify(); }
+  });
+}
+
 export function powerTick(v, cx, shown, api) {
-  if (v.peekMode || v.sub || !v.store.loaded || !v.store.state.zenPower) return;
+  if (v.peekMode || v.sub || !v.store.loaded) return;
   const term = v.conn.hostTerminal();
   const addr = term?.address;
   const s = v.store.state;
@@ -32,17 +62,33 @@ export function powerTick(v, cx, shown, api) {
   const key = v.chat;
   if (Boolean(shared(SLEEP + key)) !== sleeping) setShared(SLEEP + key, sleeping);
   const request = shared(ACTION + key);
-  const action = request?.address === addr && request.until > now ? request.action : null;
+  let action = request?.address === addr && request.until > now ? request.action : null;
   if (action) setShared(ACTION + key, null);
   const opened = shown && !v.zenShown;
   v.zenShown = shown;
   if (v.zenPowerPending) return;
+  if (!s.zenPower) {
+    if (action === "upgrade" && !v.zenUpgrade) upgrade(v, cx, api, addr, now);
+    return;
+  }
+  const pending = v.zenUpgrade;
+  if (pending) {
+    if (now > pending.until || addr === pending.addr || s.phase === "error" || s.phase === "exited"
+        || (s.sessionFile && s.sessionFile !== pending.sessionFile) || s.provider !== pending.provider) {
+      v.zenUpgrade = null;
+      return notify({title:"Check the restarted chat before hibernating."});
+    }
+    const status = agents().find(a => a.address === addr)?.status;
+    if (!status || !s.sessionFile || s.phase === "starting" || s.historyPending || v.conn.pending.size || v.replacing()) return;
+    v.zenUpgrade = null;
+    action = "sleep";
+  }
   if (sleeping) {
     v.zenIdle = null;
     if (!opened && action !== "wake") return;
   } else {
     const agent = agents().find(a => a.address === addr);
-    const quiet = quietChat(v, agent?.status, terminals().some(t => t.parent === addr && t.state === "live"));
+    const quiet = quietChat(v, action === "sleep" && agent?.status === "done" ? "idle" : agent?.status, terminals().some(t => t.parent === addr && t.state === "live"));
     const delay = sleepDelay(shared(TIMEOUT));
     const signature = JSON.stringify([addr, agent?.since, s.sessionFile]);
     if (!quiet || shown || agent?.focused || shared(KEEP + key) || !delay) v.zenIdle = null;

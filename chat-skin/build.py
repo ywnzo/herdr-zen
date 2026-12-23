@@ -300,10 +300,34 @@ def build_sleep_host(destination, config):
     ])
     shutil.copyfile(SKIN.parent / "mods/herdr-zen/hibernate.js", destination / "hibernate.js")
     patch(destination / "main.js", [
+        ('import { agents, appHome,', 'import { agents, appHome, exec,'),
+        ('    if (hl && !hl.restarted && !hl.killed', '    if (hl && hl.from !== "hibernate" && !hl.restarted && !hl.killed'),
+        ('    const kill = () => run("terminal.kill", { terminal: term.address });',
+         '''    if (from === "hibernate") {
+      this.req("shutdown", {}, cx, { timeout: 5000 }).catch(() => {
+        if (this.conn.status === "connected" && this.conn.hostTerminal()?.address === term.address) {
+          this.healing = this.zenUpgrade = null;
+          notify({title:"Chat did not restart. Try again when idle."});
+        }
+      });
+      return;
+    }
+    const kill = () => run("terminal.kill", { terminal: term.address });'''),
         ('import { Composer }', 'import { powerTick } from "./hibernate.js";\nimport { Composer }'),
         ('    if (shown) this.markSeen(me, cx);',
          '    if (shown) this.markSeen(me, cx);\n'
-         '    powerTick(this, cx, shown, { shared, setShared, agents, terminals, notify });'),
+         '''    powerTick(this, cx, shown, { shared, setShared, agents, terminals, notify,
+      async verify(chat, addr, pid, file, provider) {
+        const entry = await readRegistry(chat);
+        if (entry?.chat !== chat || entry.pid !== pid || entry.terminal !== addr ||
+            entry.sessionFile !== file || entry.provider !== provider) return false;
+        const cfg = await readConfig();
+        const check = 'import {legacyReady} from "./host-sleep.mjs";process.exit(legacyReady(Number(process.argv[1]),process.argv[2],process.argv[3])?0:1)';
+        const result = await exec(cfg.node || "node", ["--input-type=module", "-e", check, String(pid), provider, file],
+          {cwd:appHome()+"/mods/herdr-zen-chat/herdr-chat-host",timeout:3000});
+        return result.code === 0;
+      }
+    });'''),
         ('      case "restart":', '      case "zen-wake": return this.fire("zen_wake", {}, cx);\n      case "restart":'),
         ('    const restart = (label) =>',
          '    if (s.zenSleeping) return row(t.muted, icon("info", 13), "Session hibernating", '

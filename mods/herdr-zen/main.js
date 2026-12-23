@@ -311,6 +311,10 @@ export default class ZenSidebar extends View {
       [title, () => leave(`${MOD}.reopen-agent:${key}`)]);
     if (menu.kind === "timeout") return [15, 30, 60, 0].map(minutes =>
       [minutes ? `After ${minutes} minutes` : "Never", () => setShared(TIMEOUT, minutes)]);
+    if (menu.kind === "upgrade") return [
+      ["Cancel", () => {}],
+      ["Restart and hibernate", () => requestPower(menu.chat, menu.id, "upgrade")],
+    ];
     if (menu.kind === "hibernate") return [
       ["Cancel", () => {}],
       ["Hibernate in Terminal", () => run(`herdr-zen-chat-switch.sleep:${menu.pane}:${menu.id}:${menu.created}`)],
@@ -326,7 +330,7 @@ export default class ZenSidebar extends View {
       return [
         ["Focus session", () => leave("agent.focus", { terminal: session.address })],
         ...(chat ? [
-          ...(session.status === "idle" ? [[sleeping ? "Wake session" : "Hibernate now",
+          ...(["idle", "done"].includes(session.status) ? [[sleeping ? "Wake session" : "Hibernate now",
             () => requestPower(chat, session.address, sleeping ? "wake" : "sleep")]] : []),
           [kept ? "Allow hibernation" : "Keep awake", () => {
             setShared(KEEP + chat, !kept);
@@ -336,15 +340,15 @@ export default class ZenSidebar extends View {
           : [["Hibernate…", () => {
             const reason = session.address.includes("/") ? "Only local Linux terminals can hibernate."
               : term?.parent ? "Subagents cannot hibernate independently."
-              : term?.labels?.["herdr-chat.chat"] ? "This older Chat host does not support hibernation."
+              : term?.labels?.["herdr-chat.chat"] && !term.argv?.some(a => a.endsWith("/herdr-chat-host")) ? "Open the saved session in Zen Chat first."
               : term?.labels?.["herdr-chat.tui"] || term?.labels?.["herdr-chat.zen-tui"] ? "Linked terminals cannot hibernate independently."
               : !["idle", "done"].includes(session.status) ? "Wait until the session is idle."
-              : !term || !["pi", "codex"].includes(session.app) ? "Terminal hibernation supports Pi and Codex."
+              : !term || !term.labels?.["herdr-chat.chat"] && !["pi", "codex"].includes(session.app) ? "Terminal hibernation supports Pi and Codex."
               : null;
             if (reason) return notify({ title: "Cannot hibernate", body: reason });
             workspace?.close();
             openOverlay({ mod: MOD, kind: "dialog", width: 336,
-              props: { menu: { kind: "hibernate", id: session.address, pane: session.pane, created: term.created_ms } } });
+              props: { menu: { kind: term.labels?.["herdr-chat.chat"] ? "upgrade" : "hibernate", chat: term.labels?.["herdr-chat.chat"], id: session.address, pane: session.pane, created: term.created_ms } } });
           }]]),
         ["Edit session…", cx => this.editSession(session, projects.find(space => space.id === session.space), edit, cx)],
       ];
@@ -423,6 +427,9 @@ export default class ZenSidebar extends View {
       items[index]?.[1](cx);
     };
     return v_flex().id("zen-context").track_focus(this.menuFocus).w_full().p(4).gap(1)
+      .when(menu.kind === "upgrade", el => el.child(v_flex().p(10).gap(6)
+        .child(div().font_semibold().child("Restart this chat once?"))
+        .child(div().text_size(13).text_color(t.muted).child("Zen will reopen the saved conversation in this pane with hibernation enabled. In-memory agent state will be lost. Don’t send messages during restart."))))
       .when(menu.kind === "hibernate", el => el.child(v_flex().p(10).gap(6)
         .child(div().font_semibold().child("Hibernate this terminal?"))
         .child(div().text_size(13).text_color(t.muted).child("Zen will stop the agent and reopen its saved conversation in this pane. Unsent input and terminal state will be lost."))))
