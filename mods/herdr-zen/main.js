@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import {
   agents, checking, closeOverlay, focused, layout, machines, nextCommand, notify,
-  openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, theme,
+  openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, terminals, theme,
 } from "herdr";
 import { launcherSummary, sidebarModel, sidebarRootActions } from "./model.js";
 import {
@@ -19,6 +19,7 @@ import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 import { FolderSync } from "./folder-sync.js";
+import { ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
 import { SessionMemory } from "./session-memory.js";
 
 const MOD = "herdr-zen";
@@ -76,6 +77,16 @@ function nextAttention() {
   if (!attention.length) return notify({ title: "No agents need attention", timeout: 1800 });
   const focused = attention.findIndex(agent => agent.focused);
   run("agent.focus", { terminal: attention[(focused + 1) % attention.length].address });
+}
+
+function sleepChat(address) {
+  const term = terminals().find(t => t.address === address);
+  if (!term?.argv?.some(arg => arg.endsWith("/herdr-zen-chat/herdr-chat-host/main.js"))) return null;
+  return term.labels?.["herdr-chat.chat"];
+}
+
+function requestPower(chat, address, action) {
+  setShared(ACTION + chat, { action, address, until: Date.now() + 5000 });
 }
 
 function icon(name, size, color) {
@@ -298,11 +309,24 @@ export default class ZenSidebar extends View {
     };
     if (menu.kind === "reopen") return menu.entries.map(({ title, key }) =>
       [title, () => leave(`${MOD}.reopen-agent:${key}`)]);
+    if (menu.kind === "timeout") return [15, 30, 60, 0].map(minutes =>
+      [minutes ? `After ${minutes} minutes` : "Never", () => setShared(TIMEOUT, minutes)]);
     if (menu.kind === "session") {
       const session = sessions.find(agent => agent.address === menu.id);
       if (!session) return [];
+      const chat = sleepChat(session.address);
+      const sleeping = chat && shared(SLEEP + chat);
+      const kept = chat && shared(KEEP + chat);
       return [
         ["Focus session", () => leave("agent.focus", { terminal: session.address })],
+        ...(chat ? [
+          ...(session.status === "idle" ? [[sleeping ? "Wake session" : "Hibernate now",
+            () => requestPower(chat, session.address, sleeping ? "wake" : "sleep")]] : []),
+          [kept ? "Allow hibernation" : "Keep awake", () => {
+            setShared(KEEP + chat, !kept);
+            if (!kept && sleeping) requestPower(chat, session.address, "wake");
+          }],
+        ] : []),
         ["Edit session…", cx => this.editSession(session, projects.find(space => space.id === session.space), edit, cx)],
       ];
     }
@@ -362,8 +386,12 @@ export default class ZenSidebar extends View {
       "new-folder": () => openEditor({ kind: "newFolder" }),
       "undo-move": undoLastMove,
     };
+    const mins = sleepDelay(shared(TIMEOUT)) / 60000;
     return sidebarRootActions(Boolean(shared(UNDO)?.length))
-      .map(item => [item.label, action[item.id], item.section]);
+      .map(item => [item.label, action[item.id], item.section])
+      .concat([[`Hibernate: ${mins ? mins + " min" : "Never"}…`, () => openOverlay({
+        mod: MOD, kind: "popup", at: "pointer", width: 202, props: { menu: { kind: "timeout" } },
+      })]]);
   }
 
   renderMenu(menu, t) {
@@ -398,7 +426,9 @@ export default class ZenSidebar extends View {
 
   agentRow(agent, project, attention, t) {
     const name = agentTitle(agent, project);
-    const status = STATUS[agent.status] ?? "Agent";
+    const chat = sleepChat(agent.address);
+    const sleeping = chat && shared(SLEEP + chat) && agent.status === "idle";
+    const status = sleeping ? "Hibernating" : STATUS[agent.status] ?? "Agent";
     const context = attention ? `${status} · ${project?.name ?? agent.space_name}` : status;
     const tooltip = `${name} · ${context}`;
     const color = resolveColor(t, shared(SESSION_COLORS)?.[agent.pane]);
@@ -411,10 +441,11 @@ export default class ZenSidebar extends View {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(label(name).text_size(12.5).when(Boolean(color), el => el.text_color(color)))
         .when(attention, el => el.child(label(context).text_size(11).text_color(t.muted))))
-      .child(statusIndicator(agent.status, t))
+      .child(sleeping ? svg("mods/herdr-zen/moon.svg").size(14).text_color(t.muted) : statusIndicator(agent.status, t))
       .on_mouse_down("right", (event, cx) => this.openMenu("session", agent.address, event, cx))
       .on_click(() => {
         if (props()?.overlay) closeOverlay(props().overlay);
+        if (sleeping) requestPower(chat, agent.address, "wake");
         run("agent.focus", { terminal: agent.address });
       });
   }

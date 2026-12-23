@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 MOD = "herdr-zen-chat"
@@ -274,6 +275,42 @@ def build_mode(chat, destination, license_path, new_chat):
     ])
 
 
+def build_sleep_host(destination, config):
+    # Keep upstream and its live hosts untouched. Only new Linux Zen chats opt in.
+    source = Path(config["host"]).parent.parent / "host/main.js"
+    if not sys.platform.startswith("linux") or not source.is_file():
+        return
+    host = destination / "herdr-chat-host"
+    host.mkdir()
+    (host / "package.json").write_text('{"type":"module"}')
+    shutil.copyfile(source, host / "main.js")
+    shutil.copyfile(SKIN / "host-sleep.mjs", host / "host-sleep.mjs")
+    patch(host / "main.js", [
+        ('  async op(name, a) {',
+         '  op(name, a) { return zenOperation(this, name, a); }\n  async awakeOp(name, a) {'),
+        ('      phase: "starting",', '      phase: "starting", zenPower: true, zenSleeping: false,'),
+        ('let version = "0.0.0";', f'let version = {json.dumps(config["version"])};'),
+    ])
+    with (host / "main.js").open("a") as out:
+        out.write('\nimport { zenOperation } from "./host-sleep.mjs";\n')
+    patch(destination / "connection.js", [
+        ('...hostArgv(cfg, host, Object.entries(env).map(([k, v]) => `${k}=${v}`))',
+         '"/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), cfg.node || "node", '
+         '`${appHome()}/mods/${MOD}/herdr-chat-host/main.js`'),
+    ])
+    shutil.copyfile(SKIN.parent / "mods/herdr-zen/hibernate.js", destination / "hibernate.js")
+    patch(destination / "main.js", [
+        ('import { Composer }', 'import { powerTick } from "./hibernate.js";\nimport { Composer }'),
+        ('    if (shown) this.markSeen(me, cx);',
+         '    if (shown) this.markSeen(me, cx);\n'
+         '    powerTick(this, cx, shown, { shared, setShared, agents, terminals, notify });'),
+        ('      case "restart":', '      case "zen-wake": return this.fire("zen_wake", {}, cx);\n      case "restart":'),
+        ('    const restart = (label) =>',
+         '    if (s.zenSleeping) return row(t.muted, icon("info", 13), "Session hibernating", '
+         '[["zen-wake", "Wake", "zen-wake"]]);\n    const restart = (label) =>'),
+    ])
+
+
 def build(source, destination, license_path):
     config = json.loads((source / "config.json").read_text())
     if not str(config.get("version", "")).startswith("0.7.") or not config.get("host"):
@@ -519,6 +556,7 @@ def build(source, destination, license_path):
     build_switch(source.parent / "new-chat", destination.with_name(SWITCH), license_path)
     build_menu(source.parent / "chat-menu", destination.with_name(MENU), license_path)
     build_mode(destination, destination.with_name(MODE), license_path, source.parent / "new-chat")
+    build_sleep_host(destination, config)
     # Zen Mode has a separate approval UI; patch the chat renderer only.
     patch(destination / "dialogs.js", [
         ('"enter" = the primary\n  // allow', '"enter" = the highlighted choice'),

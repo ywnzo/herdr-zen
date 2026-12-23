@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
+import { zenOperation, hostQuiet, verifiedFile, childFree } from './chat-skin/host-sleep.mjs';
+
+const state = { provider:'pi', phase:'idle', sessionFile:'/saved', queue:{steering:[],followUp:[]} };
+const view = {store:{state,loaded:true}, composer:{value:'',chips:[]}, conn:{status:'connected',pending:new Map()}, replacing:()=>false};
+test('only hidden idle chats count down; Never disables automatic hibernation',()=>{
+  assert.equal(sleepDelay(),1800000);
+  for (const n of [0,15,30,60]) assert.equal(sleepDelay(n),n*60000);
+  assert.equal(sleepDelay(1),1800000);
+  assert.ok(quietChat(view,'idle',false));
+  for (const status of ['working','blocked','done',undefined]) assert.ok(!quietChat(view,status,false));
+  for (const composer of [{value:'draft'}, {chips:[{}]}]) assert.ok(!quietChat({...view,composer},'idle',false));
+  assert.ok(!quietChat(view,'idle',true));
+  for(const patch of [{phase:'working'},{phase:'compacting'},{dialog:{}},{editorText:'draft'},{queue:{steering:['later']}},{historyPending:true},{sessionFile:null}])
+    assert.ok(!quietChat({...view,store:{loaded:true,state:{...state,...patch}}},'idle',false));
+});
+test('host independently refuses competing work, pending messages and unsupported providers',()=>{
+  const h={state,lockedFile:'/saved',adapter:{alive:true},held:[],unconfirmed:new Map()};
+  assert.ok(hostQuiet(h,'/saved'));
+  for(const patch of [{lockedFile:'/other'},{busy:true},{expectRun:1},{held:[{}]},{unconfirmed:new Map([['1',{}]])},{state:{...state,provider:'other'}},{state:{...state,dialog:{}}}])
+    assert.ok(!hostQuiet({...h,...patch},'/saved'));
+  assert.ok(!hostQuiet(h,'/other'));
+  assert.equal(verifiedFile('/not/a/session'),null);
+  assert.ok(!childFree(-1));
+});
+
+test('30 minute uninterrupted inactivity, keep awake, Never and automatic wake', async () => {
+  const calls = [], values = new Map(), tasks = [];
+  const agent = {address:"t2",status:"idle"};
+  const v = {...view, chat:"key", placeFrom:"doc", myPane:()=>({pane:"p"}),
+    store:{loaded:true,state:{...state,zenPower:true}},
+    conn:{...view.conn,hostTerminal:()=>agent,req:async name=>calls.push(name)}};
+  const api = {shared:k=>values.get(k),setShared:(k,v)=>values.set(k,v),agents:()=>[agent],terminals:()=>[]};
+  const tick = async (ms,shown=false)=>{
+    if(v.zenIdle) v.zenIdle.since -= ms;
+    powerTick(v,{spawn:fn=>tasks.push(fn({notify(){}}))},shown,api);
+    await Promise.all(tasks);
+  };
+  await tick(0);
+  await tick(1790000);
+  await tick(10000,true);
+  await tick(0);
+  await tick(1800000 - 10000);
+  agent.status="blocked"; await tick(20000);
+  agent.status="idle"; await tick(0);
+  values.set(KEEP+"key",true); await tick(1800000);
+  values.clear(); await tick(0); values.set(TIMEOUT,0); await tick(1800000);
+  assert.deepEqual(calls,[]);
+  values.clear(); await tick(0); await tick(1800000);
+  assert.deepEqual(calls,["zen_sleep"]);
+  v.store.state.zenSleeping=true;
+  await tick(0); await tick(0,true); await tick(0,true);
+  assert.deepEqual(calls,["zen_sleep","zen_wake"]);
+});
+
+test('wake guards exact session identity and does not start a replacement file',async()=>{
+  const tmp=mkdtempSync(join(tmpdir(),"zen-wake-"));
+  try {
+    const file=join(tmp,"session.jsonl");
+    const save=id=>writeFileSync(file,JSON.stringify({type:"session",id})+"\n");
+    save("original");
+    const h={state:{...state,sessionFile:file,zenSleeping:true},zenIdentity:verifiedFile(file),
+      set(p){Object.assign(this.state,p)},start(f,opts){this.started=[f,opts]},whenReady(){}};
+    assert.ok(h.zenIdentity);
+    save("other");
+    await assert.rejects(zenOperation(h,"zen_wake",{}),/replaced/);
+    assert.ok(!h.started);
+    save("original");
+    await zenOperation(h,"zen_wake",{});
+    assert.deepEqual(h.started,[file,{agentGuard:true}]);
+  } finally { rmSync(tmp,{recursive:true}); }
+});

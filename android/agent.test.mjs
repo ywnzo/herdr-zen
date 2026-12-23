@@ -84,6 +84,12 @@ assert len(sent)==1 and sent[0]['op']=='abort'
 snapshot.update(phase='idle')
 rejected('stop',**a)
 `);
+check('accepts the generated Zen host only at its installed path', `
+argv[1]=str(Path.home()/'.config/herdr-app/mods/herdr-zen-chat/herdr-chat-host/main.js')
+assert call()['host']
+argv[1]='/tmp/herdr-chat-host/main.js'
+rejected('status')
+`);
 check('text sends once to the verified host, never through an active dialog', `
 a=dict(text='test', session=g['_session'](path,'pi'))
 rejected('message',**a)

@@ -69,7 +69,8 @@ def _identity(row):
     argv = _argv(pid)
     state = Path.home() / '.config/herdr-app/data/herdr-chat'
     main = Path.home() / '.local/share/herdr-chat/current/host/main.js'
-    _require(Path(argv[0]).name == 'node' and argv[1:3] == [str(main), 'serve'])
+    zen = Path.home() / '.config/herdr-app/mods/herdr-zen-chat/herdr-chat-host/main.js'
+    _require(Path(argv[0]).name == 'node' and argv[1] in (str(main), str(zen)) and argv[2] == 'serve')
     boot = int(re.search(r'^btime (\d+)', Path('/proc/stat').read_text(), re.M)[1])
     start = boot + int(info[19]) / os.sysconf('SC_CLK_TCK')
     meta = _metadata(state / 'chats' / (chat + '.json'), start, True)
