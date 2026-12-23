@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, h_flex, Input, InputState, v_flex } from "gpui-base";
 import { agents, closeOverlay, run, shared, spaces, terminals } from "herdr";
+import { sleepIndicator } from "./sleep-indicator.js";
 import { projectSleepStates } from "./hibernate.js";
 import { resultIndex, switcherResults } from "./switcher-model.js";
 import { statusIndicator } from "./status-indicator.js";
@@ -46,7 +47,7 @@ export class Switcher {
   row(row, selected, t, sleepStates) {
     const session = row.kind === "session";
     const asleep = !session && sleepStates.get(row.id);
-    const detail = asleep ? `${row.detail} · Hibernating: ${asleep}` : row.detail;
+    const detail = asleep ? `${row.detail} · ${asleep.label}` : row.detail;
     const description = [row.title, detail, session && STATUS[row.status]].filter(Boolean).join(" · ");
     const button = Button.new(`zen-switch-${row.kind}-${row.id}`).h_flex().h(38).w_full().px(9).gap(8)
       .rounded(5).items_center().justify_start().text_color(t.foreground)
@@ -54,10 +55,10 @@ export class Switcher {
       .hover(el => el.bg(selected ? t.selected : t.hover))
       .accessibility_label(description)
       .on_click(() => this.open(row));
-    if (!session) button.child(svg(asleep ? "mods/herdr-zen/moon.svg" : "mods/workspace-chrome/layers.svg").size(14).flex_shrink_0().text_color(t.muted));
+    if (!session) button.child(asleep ? sleepIndicator(asleep, t) : svg("mods/workspace-chrome/layers.svg").size(14).flex_shrink_0().text_color(t.muted));
     button.child(v_flex().flex_1().min_w(0).items_start()
       .child(div().w_full().truncate().text_size(13).child(row.title))
-      .child(div().w_full().truncate().text_size(11.5).text_color(t.muted).child(detail)));
+      .child(div().w_full().truncate().text_size(11.5).text_color(t.muted).child(row.detail)));
     if (session) button.child(statusIndicator(row.status, t));
     return button;
   }

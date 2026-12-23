@@ -64,9 +64,9 @@ test('project indicator reflects actual sleeping sessions even when hidden and c
   const terms=["t2","t3"].map(address=>({address,argv:["/mods/herdr-zen-chat/herdr-chat-host/main.js"],
     labels:{"herdr-chat.chat":"chat"+address}}));
   const states=asleep=>projectSleepStates(sessions,terms,()=>asleep);
-  assert.equal(states(true).get("a"),"Asleep");
+  assert.deepEqual(states(true).get("a"),{fraction:1,label:"All sessions hibernating"});
   assert.equal(states(true).has("b"),false);
-  assert.equal(states(false).get("a"),"1/2");
+  assert.deepEqual(states(false).get("a"),{fraction:0.5,label:"1 of 2 sessions hibernating"});
   sessions[0].app="pi";
   assert.equal(states(false).size,0);
 });

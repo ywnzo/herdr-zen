@@ -22,7 +22,10 @@ export function projectSleepStates(sessions, terminals, shared) {
   }
   const states = new Map();
   for (const [id, { asleep, total }] of counts)
-    if (asleep) states.set(id, asleep === total ? "Asleep" : `${asleep}/${total}`);
+    if (asleep) states.set(id, {
+      fraction: asleep / total,
+      label: asleep === total ? "All sessions hibernating" : `${asleep} of ${total} sessions hibernating`,
+    });
   return states;
 }
 

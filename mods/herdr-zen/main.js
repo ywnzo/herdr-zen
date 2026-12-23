@@ -19,6 +19,7 @@ import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 import { FolderSync } from "./folder-sync.js";
+import { sleepIndicator } from "./sleep-indicator.js";
 import { projectSleepStates, zenChat, projectSleepPlan, ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
 import { SessionMemory } from "./session-memory.js";
 
@@ -508,7 +509,7 @@ export default class ZenSidebar extends View {
     const { space, working } = project;
     const state = space.machine ? ` · ${space.machine}` : "";
     const status = working ? ` · ${working} working` : "";
-    const caption = `${space.name}${state}${status}${asleep ? ` · Hibernating: ${asleep}` : ""}`;
+    const caption = `${space.name}${state}${status}${asleep ? ` · ${asleep.label}` : ""}`;
     const color = resolveColor(t, shared(PROJECT_COLORS)?.[space.id]);
     return Button.new(`zen-project-${space.id}`).h_flex().items_center()
       .w_full().h(31).px(narrow ? 0 : 8).gap(8).rounded(6).flex_shrink_0()
@@ -520,9 +521,7 @@ export default class ZenSidebar extends View {
       .when(!narrow, el => el.justify_start().child(icon("layers", 14,
         color ?? (space.active ? t.foreground : t.dim)))
         .child(label(space.name).text_size(13).when(space.active, text => text.font_semibold())))
-      .when(Boolean(asleep), el => el.child(h_flex().flex_shrink_0().items_center().gap(4).text_color(t.accent)
-        .child(svg("mods/herdr-zen/moon.svg").size(14))
-        .when(!narrow, badge => badge.child(div().text_size(11.5).child(asleep)))))
+      .when(Boolean(asleep), el => el.child(sleepIndicator(asleep, t)))
       .when((narrow ? working : project.hiddenWorking) > 0, el => el.child(statusIndicator("working", t)))
       .on_mouse_down("right", (event, cx) => this.openMenu("project", space.id, event, cx))
       .on_click(() => {
