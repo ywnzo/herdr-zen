@@ -3,6 +3,29 @@ export const KEEP = "herdr-zen.keep-awake.";
 export const SLEEP = "herdr-zen.sleeping.";
 export const ACTION = "herdr-zen.power-request.";
 
+export function zenChat(term) {
+  return term?.argv?.some(a => a.endsWith("/herdr-zen-chat/herdr-chat-host/main.js"))
+    ? term.labels?.["herdr-chat.chat"] : null;
+}
+
+// Count actual sleepers, not requests: a busy or protected agent may stay awake.
+export function projectSleepStates(sessions, terminals, shared) {
+  const chats = new Map(terminals.map(t => [t.address, zenChat(t)]));
+  const counts = new Map();
+  for (const agent of sessions) {
+    const group = counts.get(agent.space) ?? { asleep: 0, total: 0 };
+    const chat = chats.get(agent.address);
+    group.total++;
+    if (agent.app === "zen-sleep" || (chat && agent.status === "idle" && shared(SLEEP + chat)))
+      group.asleep++;
+    counts.set(agent.space, group);
+  }
+  const states = new Map();
+  for (const [id, { asleep, total }] of counts)
+    if (asleep) states.set(id, asleep === total ? "Asleep" : `${asleep}/${total}`);
+  return states;
+}
+
 // Snapshot only identities, not terminal argv or chat contents, for confirmation.
 export function projectSleepPlan(space, agents, terminals, shared, confirmed) {
   const byAddress = new Map(terminals.map(t => [t.address, t]));
@@ -17,7 +40,7 @@ export function projectSleepPlan(space, agents, terminals, shared, confirmed) {
     let action = "terminal";
     if (chat) {
       if (shared(KEEP + chat) || shared(SLEEP + chat)) continue;
-      if (term.argv?.some(a => a.endsWith("/herdr-zen-chat/herdr-chat-host/main.js"))) action = "sleep";
+      if (zenChat(term)) action = "sleep";
       else if (term.argv?.some(a => a.endsWith("/herdr-chat-host"))) action = "upgrade";
       else continue;
     } else if (!pane || !["pi", "codex"].includes(app)) continue;

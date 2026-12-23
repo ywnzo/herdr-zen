@@ -19,7 +19,7 @@ import { statusIndicator } from "./status-indicator.js";
 import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 import { FolderSync } from "./folder-sync.js";
-import { projectSleepPlan, ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
+import { projectSleepStates, zenChat, projectSleepPlan, ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
 import { SessionMemory } from "./session-memory.js";
 
 const MOD = "herdr-zen";
@@ -81,8 +81,7 @@ function nextAttention() {
 
 function sleepChat(address) {
   const term = terminals().find(t => t.address === address);
-  if (!term?.argv?.some(arg => arg.endsWith("/herdr-zen-chat/herdr-chat-host/main.js"))) return null;
-  return term.labels?.["herdr-chat.chat"];
+  return zenChat(term);
 }
 
 function requestPower(chat, address, action, project = null) {
@@ -505,11 +504,11 @@ export default class ZenSidebar extends View {
       });
   }
 
-  projectRow(project, narrow, t) {
+  projectRow(project, narrow, t, asleep) {
     const { space, working } = project;
     const state = space.machine ? ` · ${space.machine}` : "";
     const status = working ? ` · ${working} working` : "";
-    const caption = `${space.name}${state}${status}`;
+    const caption = `${space.name}${state}${status}${asleep ? ` · Hibernating: ${asleep}` : ""}`;
     const color = resolveColor(t, shared(PROJECT_COLORS)?.[space.id]);
     return Button.new(`zen-project-${space.id}`).h_flex().items_center()
       .w_full().h(31).px(narrow ? 0 : 8).gap(8).rounded(6).flex_shrink_0()
@@ -521,6 +520,9 @@ export default class ZenSidebar extends View {
       .when(!narrow, el => el.justify_start().child(icon("layers", 14,
         color ?? (space.active ? t.foreground : t.dim)))
         .child(label(space.name).text_size(13).when(space.active, text => text.font_semibold())))
+      .when(Boolean(asleep), el => el.child(h_flex().flex_shrink_0().items_center().gap(4).text_color(t.accent)
+        .child(svg("mods/herdr-zen/moon.svg").size(14))
+        .when(!narrow, badge => badge.child(div().text_size(11.5).child(asleep)))))
       .when((narrow ? working : project.hiddenWorking) > 0, el => el.child(statusIndicator("working", t)))
       .on_mouse_down("right", (event, cx) => this.openMenu("project", space.id, event, cx))
       .on_click(() => {
@@ -618,6 +620,7 @@ export default class ZenSidebar extends View {
         .child(this.heading("Needs attention", t.foreground)).children(attention));
     }
 
+    const sleepStates = projectSleepStates(sessions, terminals(), shared);
     const sections = deviceSections(loadFolders(), view.projects, machines(), narrow, shared(COLLAPSED) ?? []);
     const grouped = sections.length > 1;
     for (const { machine, rows, collapsed } of sections) {
@@ -659,7 +662,7 @@ export default class ZenSidebar extends View {
           root.child(group.child(this.dropRow(this.folderRow(row, t), row.key, t)));
           continue;
         }
-        const projectRow = this.projectRow(project, narrow, t);
+        const projectRow = this.projectRow(project, narrow, t, sleepStates.get(project.space.id));
         group.child(narrow ? projectRow : this.dropRow(projectRow, row.key, t, project.space.id));
         if (narrow || !project.space.active) {
           root.child(group);

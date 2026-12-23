@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { projectSleepPlan, ACTION, powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
+import { projectSleepStates, projectSleepPlan, ACTION, powerTick, TIMEOUT, KEEP, sleepDelay, quietChat } from './mods/herdr-zen/hibernate.js';
 import { zenOperation, hostQuiet, verifiedFile, childFree } from './chat-skin/host-sleep.mjs';
 
 const state = { provider:'pi', phase:'idle', sessionFile:'/saved', queue:{steering:[],followUp:[]} };
@@ -56,6 +56,19 @@ test('30 minute uninterrupted inactivity, keep awake, Never and automatic wake',
   v.store.state.zenSleeping=true;
   await tick(0); await tick(0,true); await tick(0,true);
   assert.deepEqual(calls,["zen_sleep","zen_wake"]);
+});
+
+test('project indicator reflects actual sleeping sessions even when hidden and clears on wake',()=>{
+  const sessions=[{space:"a",address:"t1",app:"zen-sleep",status:"idle"},
+    {space:"a",address:"t2",app:"pi",status:"idle"},{space:"b",address:"t3",app:"pi",status:"working"}];
+  const terms=["t2","t3"].map(address=>({address,argv:["/mods/herdr-zen-chat/herdr-chat-host/main.js"],
+    labels:{"herdr-chat.chat":"chat"+address}}));
+  const states=asleep=>projectSleepStates(sessions,terms,()=>asleep);
+  assert.equal(states(true).get("a"),"Asleep");
+  assert.equal(states(true).has("b"),false);
+  assert.equal(states(false).get("a"),"1/2");
+  sessions[0].app="pi";
+  assert.equal(states(false).size,0);
 });
 
 test('project sleep spans tabs, skips protected sessions and never adds new targets after confirmation',()=>{
