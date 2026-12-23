@@ -59,7 +59,20 @@ def children(pid):
             for child in (thread / 'children').read_text().split()}
 
 
-def inspect(address, created):
+def check_children(address, terms, confirmed):
+    allowed = set(confirmed.split(','))
+    for child in terms:
+        if child.get('parent') != address or child['state'] != 'live':
+            continue
+        require(f"{child['address']}-{child['created_ms']}" in allowed
+                and child.get('die_with_parent') and not child.get('keep')
+                and (child.get('labels') or {}).get('herdr-chat.role') == 'subagent'
+                and (child.get('status') or {}).get('state') == 'done'
+                and not any(t.get('parent') == child['address'] and t['state'] == 'live' for t in terms),
+                'Subagents changed or still active. Check them and try again.')
+
+
+def inspect(address, created, confirmed=''):
     require(re.fullmatch(r't[a-z0-9]+', address))
     t = json.loads(hc('get', address, '--json'))
     eligible(t)
@@ -67,8 +80,7 @@ def inspect(address, created):
     app = t['status']['app']
     root = t['pid']
     terms = json.loads((CORE / 'terminals.json').read_bytes())['terminals'].values()
-    require(not any(x.get('parent') == address and x['state'] == 'live' for x in terms),
-            'Finish subagents first.')
+    check_children(address, terms, confirmed)
     term = next(x for x in terms if x['address'] == address and x['pid'] == root)
     candidates = []
     for word in (term.get('resume') or {}).get('words', {}).values():
@@ -197,8 +209,8 @@ def standby(token, data):
             print('Could not resume:', e, ' Press Enter to retry.', flush=True)
 
 
-def sleep(slot, address, created):
-    data, labels = inspect(address, created)
+def sleep(slot, address, created, confirmed=''):
+    data, labels = inspect(address, created, confirmed)
     token = uuid.uuid4().hex
     owner = data[4]
     root = data[5]
@@ -226,7 +238,7 @@ def sleep(slot, address, created):
         else:
             raise ValueError('Herdr did not confirm the new pane. The agent was left running.')
         label(new, labels)
-        require(inspect(address, created)[0] == data)
+        require(inspect(address, created, confirmed)[0] == data)
         replace(document()['value'], slot, new, address)  # verify only
         signal.pidfd_send_signal(fd, signal.SIGTERM)
     except Exception:

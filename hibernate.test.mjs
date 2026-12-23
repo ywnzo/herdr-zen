@@ -71,6 +71,19 @@ test('project indicator reflects actual sleeping sessions even when hidden and c
   assert.equal(states(false).size,0);
 });
 
+test('only confirmed completed Chat subagents may follow a terminal into project sleep',()=>{
+  const parent={address:"t1",space:"s",pane:"p",app:"pi",status:"idle"};
+  const terms=[{address:"t1",created_ms:1},{address:"t2",parent:"t1",created_ms:42,state:"live",
+    status:"done",die_with_parent:true,keep:false,labels:{"herdr-chat.role":"subagent"}}];
+  const plan=confirmed=>projectSleepPlan("s",[parent],terms,()=>false,confirmed);
+  const snapshot=plan();
+  assert.equal(snapshot[0].children,"t2-42");
+  terms[1].status="working";
+  assert.deepEqual(plan(),[]);
+  terms[1].status="done"; terms[1].created_ms++;
+  assert.deepEqual(plan(snapshot),[]);
+});
+
 test('project sleep spans tabs, skips protected sessions and never adds new targets after confirmation',()=>{
   const rows=["pi","codex","pi","pi","pi","pi","pi","pi","pi","pi","pi","pi","pi"];
   const agents=rows.map((app,i)=>({app,address:"t"+i,space:i===3?"other":"s",tab:"tab"+i,

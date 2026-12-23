@@ -34,11 +34,11 @@ export default class extends View {
         const command = await nextCommand();
         try {
           if (command.startsWith("sleep:")) {
-            const [, slot, address, created, project] = command.split(":");
+            const [, slot, address, created, project, children = ""] = command.split(":");
             if (project && !agents().some(a => a.space === project && a.address === address &&
                 a.pane === slot && ["idle", "done"].includes(a.status))) continue;
             if (panes().some(p => p.pane === slot && p.terminal === address))
-              await this.terminalPower(["sleep", slot, address, created]);
+              await this.terminalPower(["sleep", slot, address, created, children]);
             else notify({ title: "The terminal pane changed. Try again." });
           } else if (command.startsWith("wake:")) {
             const token = this.sleepToken(command.slice(5));

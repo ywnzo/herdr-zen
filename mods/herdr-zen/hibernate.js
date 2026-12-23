@@ -29,6 +29,20 @@ export function projectSleepStates(sessions, terminals, shared) {
   return states;
 }
 
+// Core closes these children when their parent exits. Never signal them
+// directly. Pin each identity so confirmation cannot cover a newer job.
+export function completedChildren(address, terminals) {
+  const ids = [];
+  for (const t of terminals) {
+    if (t.parent !== address || t.state !== "live") continue;
+    if (t.status !== "done" || t.labels?.["herdr-chat.role"] !== "subagent" ||
+        !t.die_with_parent || t.keep || !Number.isSafeInteger(t.created_ms) ||
+        terminals.some(c => c.parent === t.address && c.state === "live")) return null;
+    ids.push(`${t.address}-${t.created_ms}`);
+  }
+  return ids.sort().join(",");
+}
+
 // Snapshot only identities, not terminal argv or chat contents, for confirmation.
 export function projectSleepPlan(space, agents, terminals, shared, confirmed) {
   const byAddress = new Map(terminals.map(t => [t.address, t]));
@@ -47,7 +61,9 @@ export function projectSleepPlan(space, agents, terminals, shared, confirmed) {
       else if (term.argv?.some(a => a.endsWith("/herdr-chat-host"))) action = "upgrade";
       else continue;
     } else if (!pane || !["pi", "codex"].includes(app)) continue;
-    const target = {address, pane, created:term.created_ms, chat, action};
+    const children = completedChildren(address, terminals);
+    if (children === null || (chat && children)) continue;
+    const target = {address, pane, created:term.created_ms, chat, action, children};
     if (!confirmed || confirmed.some(old => Object.keys(target).every(k => target[k] === old[k])))
       targets.push(target);
   }

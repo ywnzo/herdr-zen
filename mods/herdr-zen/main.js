@@ -20,7 +20,7 @@ import { TODO_MOD, todoTarget, todoVisible } from "./todo-launch.js";
 import { createdFolderProject, folderMachine, placeNewFolderProject } from "./folder-project.js";
 import { FolderSync } from "./folder-sync.js";
 import { sleepIndicator } from "./sleep-indicator.js";
-import { projectSleepStates, zenChat, projectSleepPlan, ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
+import { completedChildren, projectSleepStates, zenChat, projectSleepPlan, ACTION, KEEP, SLEEP, TIMEOUT, sleepDelay } from "./hibernate.js";
 import { SessionMemory } from "./session-memory.js";
 
 const MOD = "herdr-zen";
@@ -318,7 +318,7 @@ export default class ZenSidebar extends View {
         if (!targets.length) return notify({ title: "No eligible sessions left in this project." });
         for (const t of targets) {
           if (t.chat) requestPower(t.chat, t.address, t.action, menu.id);
-          else run(`herdr-zen-chat-switch.sleep:${t.pane}:${t.address}:${t.created}:${menu.id}`);
+          else run(`herdr-zen-chat-switch.sleep:${t.pane}:${t.address}:${t.created}:${menu.id}:${t.children}`);
         }
       }],
     ];
@@ -328,7 +328,7 @@ export default class ZenSidebar extends View {
     ];
     if (menu.kind === "hibernate") return [
       ["Cancel", () => {}],
-      ["Hibernate in Terminal", () => run(`herdr-zen-chat-switch.sleep:${menu.pane}:${menu.id}:${menu.created}`)],
+      ["Hibernate in Terminal", () => run(`herdr-zen-chat-switch.sleep:${menu.pane}:${menu.id}:${menu.created}::${menu.children || ""}`)],
     ];
     if (menu.kind === "session") {
       const session = sessions.find(agent => agent.address === menu.id);
@@ -349,8 +349,10 @@ export default class ZenSidebar extends View {
           }],
         ] : token ? [["Wake session", () => leave("herdr-zen-chat-switch.wake:" + session.address)]]
           : [["Hibernate…", () => {
+            const children = completedChildren(session.address, terminals());
             const reason = session.address.includes("/") ? "Only local Linux terminals can hibernate."
               : term?.parent ? "Subagents cannot hibernate independently."
+              : children === null || (children && term?.labels?.["herdr-chat.chat"]) ? "Finish or close active subagents first."
               : term?.labels?.["herdr-chat.chat"] && !term.argv?.some(a => a.endsWith("/herdr-chat-host")) ? "Open the saved session in Zen Chat first."
               : term?.labels?.["herdr-chat.tui"] || term?.labels?.["herdr-chat.zen-tui"] ? "Linked terminals cannot hibernate independently."
               : !["idle", "done"].includes(session.status) ? "Wait until the session is idle."
@@ -359,7 +361,7 @@ export default class ZenSidebar extends View {
             if (reason) return notify({ title: "Cannot hibernate", body: reason });
             workspace?.close();
             openOverlay({ mod: MOD, kind: "dialog", width: 336,
-              props: { menu: { kind: term.labels?.["herdr-chat.chat"] ? "upgrade" : "hibernate", chat: term.labels?.["herdr-chat.chat"], id: session.address, pane: session.pane, created: term.created_ms } } });
+              props: { menu: { kind: term.labels?.["herdr-chat.chat"] ? "upgrade" : "hibernate", chat: term.labels?.["herdr-chat.chat"], id: session.address, pane: session.pane, created: term.created_ms, children } } });
           }]]),
         ["Edit session…", cx => this.editSession(session, projects.find(space => space.id === session.space), edit, cx)],
       ];
@@ -459,6 +461,8 @@ export default class ZenSidebar extends View {
       .when(menu.kind === "hibernate", el => el.child(v_flex().p(10).gap(6)
         .child(div().font_semibold().child("Hibernate this terminal?"))
         .child(div().text_size(13).text_color(t.muted).child("Zen will stop the agent and reopen its saved conversation in this pane. Unsent input and terminal state will be lost."))))
+      .when(Boolean(menu.children || menu.targets?.some(t => t.children)), el => el.child(div().px(10).pb(8).text_size(13)
+        .child("Finished subagents will close with their parent and won’t reopen.")))
       .when(menu.kind === "reopen", el => el.max_h(400).overflow_y_scrollbar())
       .bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => {
