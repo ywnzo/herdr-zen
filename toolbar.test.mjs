@@ -28,6 +28,12 @@ test("each split targets its own pane regardless of keyboard focus", () => {
   assert.equal(paneSelector({pane:"gone"},splits,agents),null);
 });
 
+test("idle visibility stays in the project menu without an extra sidebar row", () => {
+  const sidebar = readFileSync(new URL("./mods/herdr-zen/main.js", import.meta.url), "utf8");
+  assert.match(sidebar, /"Hide idle sessions" : "Show idle sessions"/);
+  assert.doesNotMatch(sidebar, /zen-toggle-idle/);
+});
+
 test("Zen Chat exposes thinking right after model, without a second visible switch", () => {
   const footer = readFileSync(new URL("./chat-skin/zen-chrome.js", import.meta.url), "utf8");
   assert.match(footer, /Button\.new\("chip-model"\)[\s\S]*?\.when\(.*thinkingLevels.*[\s\S]*?Button\.new\("chip-thinking"\)[\s\S]*?view\.control\("chip:thinking"/);

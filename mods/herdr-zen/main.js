@@ -579,18 +579,10 @@ export default class ZenSidebar extends View {
           root.child(group);
           continue;
         }
-        const showingIdle = showIdle(project.space.id);
-        const idleCount = showingIdle
-          ? project.visible.filter(agent => agent.status === "idle" && !agent.focused).length
-          : project.hiddenIdle;
-        group.child(v_flex().pl(15).gap(1)
-          .children(project.visible.map(agent => this.agentRow(agent, project.space, false, t)))
-          .when(idleCount > 0, el => el.child(Button.new("zen-toggle-idle").h_flex()
-            .w_full().h(25).px(8).gap(5).items_center().justify_start().rounded(6)
-            .text_color(t.muted).hover(row => row.bg(t.hover).text_color(t.foreground))
-            .child(label(showingIdle ? "Hide idle" : `Idle (${idleCount})`).text_size(11.5))
-            .child(icon(showingIdle ? "chevron-down" : "chevron-right", 12, t.dim))
-            .on_click(() => toggleIdle(project.space.id)))));
+        if (project.visible.length) {
+          group.child(v_flex().pl(15).gap(1)
+            .children(project.visible.map(agent => this.agentRow(agent, project.space, false, t))));
+        }
         root.child(group);
       }
     }
