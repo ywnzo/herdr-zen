@@ -1,4 +1,4 @@
-# Herdr Zen for Android · 1.0.0-rc8
+# Herdr Zen for Android · 1.0.0-rc9
 
 This is a native Kotlin / Jetpack Compose companion for Android 9+ (API 28).
 It opens in **Demo** with local sample projects. Nothing is sent to a computer
@@ -36,7 +36,15 @@ until you connect. Demo edits are temporary.
    grants the account's normal privileges. Keep the device locked.
    Saved profiles contain only the host, user, port and verified fingerprint.
    By default, supply a password or key again on each new connection. Uncheck
-   Remember to skip saving a new profile. **Save login with biometrics** uses
+   Remember to skip saving a new profile. To restore a remote after updates or
+   app restarts, select its saved address and sign in once with **Reconnect
+   automatically** checked. Repeat per remote. This replaces any biometric
+   login and offline cache. Android Keystore encrypts the credential with a
+   separate key usable while the device is unlocked, without biometric prompts.
+   Anyone using your unlocked device can access these remotes. Zen verifies
+   each saved host key and requests the project list, never replays commands.
+   Disconnect all pauses startup reconnect until you tap Reconnect for each
+   saved machine. Forget deletes its login. **Save login with biometrics** uses
    Android Keystore and requires a strong enrolled biometric to save or unlock
    the credential. This protects the saved login, not an already open app.
    Optionally keep the latest page (up to 250 entries) of eight recent chats
@@ -130,7 +138,7 @@ For a locally signed, optimized APK, use:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease
-./sign-apk.sh "$HOME/GoogleDrive/Herdr-Zen-1.0.0-rc8.apk"
+./sign-apk.sh "$HOME/GoogleDrive/Herdr-Zen-1.0.0-rc9.apk"
 ```
 
 The signing script creates a private key and password on first use in
@@ -156,7 +164,7 @@ bridge; use **Install or update the Zen bridge on connect** if needed.
 
 For maintainers: increment versionCode and versionName. Publish the matching
 signed APK as the only APK on a GitHub Release tagged `android-<versionCode>`
-(e.g. `android-9`), together with its .sha256. Use the exact name
+(e.g. `android-10`), together with its .sha256. Use the exact name
 `Herdr-Zen-<versionName>.apk`. The app looks at the latest 30 releases and
 selects the highest compatible build number. Never upload signing material.
 

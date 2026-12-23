@@ -74,6 +74,9 @@ enum class Page {
     Changes,
 }
 
+internal fun resumeHosts(hosts: Collection<Host>, active: Set<String>) =
+    hosts.filter { it.id in active && it.fingerprint.isNotBlank() }.sortedBy { it.id }
+
 class Workspace(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("workspace", 0)
     val hosts = mutableStateMapOf<String, Host>()
@@ -291,7 +294,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun forget(h: Host) {
         Vault(getApplication(), h).forget()
         disabled.add(h.id)
-        prefs.edit().remove("host:" + h.id).apply()
+        prefs.edit().remove("resume:" + h.id).remove("host:" + h.id).apply()
         hosts.remove(h.id)
     }
 
@@ -392,11 +395,79 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun trustedKey(host: Host) = knownPin(host, hosts.values + logins.values.map { it.host })
 
-    fun connect(login: Login, save: Boolean, blob: String? = null, install: Boolean = false) {
+    private var startup = true
+
+    private fun activeHosts() =
+        prefs.all
+            .filter { it.key.startsWith("resume:") && it.value == true }
+            .keys
+            .map { it.removePrefix("resume:") }
+            .toSet()
+
+    fun resumeConnections() {
+        if (!startup) return
+        startup = false
+        val pending = resumeHosts(hosts.values, activeHosts())
+        if (pending.isEmpty() || busy || !demo) return
+        busy = true
+        viewModelScope.launch {
+            val failed = mutableListOf<String>()
+            try {
+                for (h in pending) {
+                    try {
+                        val app = getApplication<Application>()
+                        val vault = Vault(app, h)
+                        check(vault.automatic && trustedKey(h) == h.fingerprint)
+                        establish(vault.unlock(app), true, null, false, true, true)
+                        if (h.id !in logins) failed.add(h.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed.add(h.id)
+                    }
+                }
+                if (failed.isNotEmpty()) {
+                    error =
+                        "Could not reconnect: " +
+                            failed.joinToString() +
+                            ". Check network or sign in again."
+                    connecting = true
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun connect(
+        login: Login,
+        save: Boolean,
+        blob: String? = null,
+        install: Boolean = false,
+        auto: Boolean = false,
+    ) {
         if (busy) {
             login.clear()
             return
         }
+        busy = true
+        viewModelScope.launch {
+            try {
+                establish(login, save, blob, install, auto, false)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private suspend fun establish(
+        login: Login,
+        save: Boolean,
+        blob: String?,
+        install: Boolean,
+        auto: Boolean,
+        resuming: Boolean,
+    ) {
         val host = login.host
         val id = host.id
         val pin = host.fingerprint.trim().trimEnd('=')
@@ -406,56 +477,59 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 "Host fingerprint changed. Verify the key and disconnect and forget the saved profile first."
             return
         }
-        busy = true
         error = null
-        viewModelScope.launch {
-            val ssh = Ssh()
-            try {
-                val list =
-                    withContext(Dispatchers.IO) {
-                        ssh.connect(host, login.password, login.key)
-                        if (install) ssh.install(getApplication())
-                        projects(ssh.request(JSONObject().put("op", "list")))
-                    }
-                val first = list.firstOrNull { it.terminals.isNotEmpty() }
-                if (demo) {
-                    machines.clear()
-                    drafts.clear()
-                    folded.clear()
-                    demo = false
+        val ssh = Ssh()
+        try {
+            val list =
+                withContext(Dispatchers.IO) {
+                    ssh.connect(host, login.password, login.key)
+                    if (install) ssh.install(getApplication())
+                    projects(ssh.request(JSONObject().put("op", "list")))
                 }
-                if (save) {
-                    val saved = host.copy(fingerprint = pin)
-                    hosts[id] = saved
-                    prefs.edit().putString("host:" + id, profileJson(saved).toString()).apply()
-                }
-                if (blob != null) Vault(getApplication(), host).commit(blob)
-                disabled.remove(id)
-                retries.remove(id)
-                logins.put(id, login)?.clear()
-                pins[id] = pin
-                readingEarlier = false
-                connections.put(id, ssh)?.close()
-                data = Snapshot()
-                machines[id] = list
-                connecting = false
-                if (first != null) select(id, first, requireNotNull(preferred(id, first)))
-                else target = Target(id, "", "")
-                page = Page.Projects
-            } catch (e: Exception) {
-                ssh.close()
-                error =
-                    if (e is java.io.IOException || e is IllegalArgumentException)
-                        e.message ?: "Unable to connect"
-                    else "SSH failed. Check the login, network and host fingerprint."
-            } finally {
-                if (logins[id] !== login) login.clear()
-                busy = false
+            val first = list.firstOrNull { it.terminals.isNotEmpty() }
+            if (demo) {
+                machines.clear()
+                drafts.clear()
+                folded.clear()
+                demo = false
             }
+            if (save) {
+                val saved = host.copy(fingerprint = pin)
+                hosts[id] = saved
+                prefs.edit().putString("host:" + id, profileJson(saved).toString()).apply()
+            }
+            val vault = Vault(getApplication(), host)
+            if (blob != null) vault.commit(blob, auto)
+            if (!resuming) {
+                val resume = save && vault.automatic && auto
+                prefs.edit().putBoolean("resume:" + id, resume).apply()
+            }
+            disabled.remove(id)
+            retries.remove(id)
+            logins.put(id, login)?.clear()
+            pins[id] = pin
+            readingEarlier = false
+            connections.put(id, ssh)?.close()
+            machines[id] = list
+            if (resuming && target.machine in connections && target.machine != id) return
+            data = Snapshot()
+            connecting = false
+            if (first != null) select(id, first, requireNotNull(preferred(id, first)))
+            else target = Target(id, "", "")
+            page = Page.Projects
+        } catch (e: Exception) {
+            ssh.close()
+            error =
+                if (e is java.io.IOException || e is IllegalArgumentException)
+                    e.message ?: "Unable to connect"
+                else "SSH failed. Check the login, network and host fingerprint."
+        } finally {
+            if (logins[id] !== login) login.clear()
         }
     }
 
     fun disconnect() {
+        prefs.edit().apply { activeHosts().forEach { remove("resume:" + it) } }.apply()
         clearLogins()
         connections.values.forEach { it.close() }
         connections.clear()

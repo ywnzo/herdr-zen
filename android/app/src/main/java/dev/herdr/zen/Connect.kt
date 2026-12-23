@@ -33,6 +33,7 @@ fun Connect(vm: Workspace) {
     val scope = rememberCoroutineScope()
     var save by remember { mutableStateOf(true) }
     var reading by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(false) }
     var secure by remember { mutableStateOf(false) }
     var cache by remember { mutableStateOf(false) }
     var install by remember { mutableStateOf(false) }
@@ -53,7 +54,7 @@ fun Connect(vm: Workspace) {
                     } finally {
                         login.clear()
                     }
-                } else vm.connect(login, true, install = install)
+                } else vm.connect(login, true, install = install, auto = vault.automatic)
             } catch (_: Exception) {
                 vm.error =
                     "Could not unlock. Check enrolled biometrics or forget and save the profile again."
@@ -146,7 +147,9 @@ fun Connect(vm: Workspace) {
                             if (vault.exists)
                                 Row {
                                     TextButton(enabled = !busy, onClick = { unlock(h, false) }) {
-                                        Text("Unlock & connect")
+                                        Text(
+                                            if (vault.automatic) "Reconnect" else "Unlock & connect"
+                                        )
                                     }
                                     if (vault.cached)
                                         TextButton(enabled = !busy, onClick = { unlock(h, true) }) {
@@ -225,10 +228,34 @@ fun Connect(vm: Workspace) {
                             ) {
                                 Checkbox(
                                     secure,
-                                    if (busy) null else { checked -> secure = checked },
+                                    if (busy) null
+                                    else
+                                        { checked ->
+                                            secure = checked
+                                            auto = false
+                                        },
                                 )
                                 Text("Save login with biometrics")
                             }
+                            Row(
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    auto,
+                                    if (busy) null
+                                    else
+                                        { checked ->
+                                            auto = checked
+                                            secure = false
+                                            cache = false
+                                        },
+                                )
+                                Text("Reconnect automatically")
+                            }
+                            if (auto)
+                                Text(
+                                    "Saves your SSH login on this device and reconnects when Zen opens, without biometrics. Replaces any saved login and offline chats."
+                                )
                             if (secure) {
                                 Row(
                                     verticalAlignment =
@@ -321,16 +348,19 @@ fun Connect(vm: Workspace) {
                                     )
                                 val blob =
                                     try {
-                                        if (save && secure)
-                                            Vault(context, host).protect(context, login)
+                                        if (save && (secure || auto))
+                                            Vault(context, host).protect(context, login, auto)
                                         else null
                                     } catch (_: Exception) {
                                         login.clear()
                                         vm.error =
-                                            "Could not protect this login. Enroll a strong biometric or turn off Save login."
+                                            if (auto)
+                                                "Could not save this login. Check your device lock or turn off automatic reconnect."
+                                            else
+                                                "Could not protect this login. Enroll a strong biometric or turn off Save login."
                                         return@launch
                                     }
-                                vm.connect(login, save, blob, install)
+                                vm.connect(login, save, blob, install, save && auto)
                                 password = ""
                             } catch (_: Exception) {
                                 vm.error = "Cannot open this key. Choose a file under 64 KiB."

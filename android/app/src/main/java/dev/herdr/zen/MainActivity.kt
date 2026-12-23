@@ -177,6 +177,7 @@ private fun Grip(change: (Float) -> Unit) {
 
 @Composable
 private fun App(vm: Workspace) {
+    LaunchedEffect(vm) { vm.resumeConnections() }
     val updates: Updates = viewModel()
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, updates) {

@@ -106,6 +106,8 @@ private suspend fun authorize(context: Context, host: Host, cipher: Cipher) =
 // Preserve existing Keystore names; only '/' was invalid for a preferences file.
 internal fun vaultAlias(digest: String) = "zen." + digest.replace('/', '_')
 
+internal fun loginAlias(alias: String, automatic: Boolean) = if (automatic) "$alias.auto" else alias
+
 class Vault(context: Context, private val host: Host) {
     private val scope = profileJson(host).toString()
     private val alias =
@@ -114,6 +116,9 @@ class Vault(context: Context, private val host: Host) {
     val exists
         get() = prefs.contains("login")
 
+    val automatic
+        get() = prefs.getBoolean("automatic", false)
+
     val cached
         get() = prefs.contains("index")
 
@@ -121,10 +126,13 @@ class Vault(context: Context, private val host: Host) {
 
     fun forget() {
         prefs.edit().clear().apply()
-        runCatching { store().deleteEntry(alias) }
+        for (auto in listOf(false, true)) runCatching {
+            store().deleteEntry(loginAlias(alias, auto))
+        }
     }
 
-    private fun key(create: Boolean): SecretKey {
+    private fun key(create: Boolean, auto: Boolean): SecretKey {
+        val alias = loginAlias(this.alias, auto)
         (store().getKey(alias, null) as? SecretKey)?.let {
             return it
         }
@@ -137,19 +145,22 @@ class Vault(context: Context, private val host: Host) {
                 )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setUserAuthenticationRequired(true)
-                .setInvalidatedByBiometricEnrollment(true)
+                .setUserAuthenticationRequired(!auto)
+                .apply {
+                    if (auto) setUnlockedDeviceRequired(true)
+                    else setInvalidatedByBiometricEnrollment(true)
+                }
                 .build()
         )
         return generator.generateKey()
     }
 
-    suspend fun protect(context: Context, login: Login): String {
+    suspend fun protect(context: Context, login: Login, auto: Boolean = false): String {
         val cipher =
             withContext(Dispatchers.IO) {
-                Cipher.getInstance(GCM).apply { init(Cipher.ENCRYPT_MODE, key(true)) }
+                Cipher.getInstance(GCM).apply { init(Cipher.ENCRYPT_MODE, key(true, auto)) }
             }
-        authorize(context, host, cipher)
+        if (!auto) authorize(context, host, cipher)
         val bytes = login.bytes()
         try {
             return (cipher.iv + crypt(cipher, scope, bytes)).encode()
@@ -158,19 +169,21 @@ class Vault(context: Context, private val host: Host) {
         }
     }
 
-    fun commit(blob: String) {
-        prefs.edit().clear().putString("login", blob).apply()
+    fun commit(blob: String, auto: Boolean) {
+        prefs.edit().clear().putString("login", blob).putBoolean("automatic", auto).apply()
+        runCatching { store().deleteEntry(loginAlias(alias, !auto)) }
     }
 
     suspend fun unlock(context: Context): Login {
+        val auto = automatic
         val bytes = requireNotNull(prefs.getString("login", null)).decode()
         val cipher =
             withContext(Dispatchers.IO) {
                 Cipher.getInstance(GCM).apply {
-                    init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes, 0, 12))
+                    init(Cipher.DECRYPT_MODE, key(false, auto), GCMParameterSpec(128, bytes, 0, 12))
                 }
             }
-        authorize(context, host, cipher)
+        if (!auto) authorize(context, host, cipher)
         val plain = crypt(cipher, scope, bytes.copyOfRange(12, bytes.size))
         try {
             val json = JSONObject(String(plain))
