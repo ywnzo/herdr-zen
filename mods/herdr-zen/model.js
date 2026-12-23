@@ -1,3 +1,10 @@
+// agents() folds Core errors into blocked; terminals() retains the reason.
+export function sessionStatusLabel(status, raw) {
+  if (status === "blocked" && raw === "error") return "Error";
+  if (status === "blocked" && raw === "blocked") return "Needs you";
+  return { blocked: "Needs attention", done: "Finished", working: "Working", idle: "Idle" }[status];
+}
+
 const ATTENTION = { blocked: 0, done: 1, working: 2 };
 
 export function sidebarRootActions(hasUndo) {

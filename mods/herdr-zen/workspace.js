@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { Button, h_flex, Input, InputState, ScrollHandle, v_flex } from "gpui-base";
-import { agents, closeOverlay, run, setShared, shared, spaces } from "herdr";
+import { agents, closeOverlay, run, setShared, shared, spaces, terminals } from "herdr";
 import { Editor, loadFolders, PROJECT_COLORS, resolveColor, SESSION_COLORS } from "./editor.js";
 import { launcherIndicator } from "./launcher-indicator.js";
 import {
@@ -8,7 +8,7 @@ import {
   workspaceRows, workspaceSelection,
 } from "./workspace-model.js";
 
-const STATUSES = { blocked: "Needs attention", done: "Finished", working: "Working", idle: "Idle" };
+import { sessionStatusLabel } from "./model.js";
 const EXPANDED_PROJECTS = "herdr-zen.expanded-projects";
 const WORKSPACE_RESUME = "herdr-zen.workspace-resume";
 const glyph = (name, size, color) =>
@@ -229,7 +229,7 @@ export class WorkspaceSwitcher {
         .text_color(t.muted).child(row.title);
       return row.dropKey ? this.actions.dropRow(heading, row.dropKey, t) : heading;
     }
-    const status = STATUSES[row.status];
+    const status = sessionStatusLabel(row.status, row.kind === "session" && row.status === "blocked" ? terminals().find(t => t.address === row.id)?.status : null);
     const color = resolveColor(t, kind === "folder" ? row.color : kind === "project"
       ? shared(PROJECT_COLORS)?.[id] : shared(SESSION_COLORS)?.[row.pane]);
     const disclosure = typeof row.expanded === "boolean" && row.key.startsWith("tree:");

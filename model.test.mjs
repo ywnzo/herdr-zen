@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { launcherSummary, sidebarModel, sidebarRootActions } from "./mods/herdr-zen/model.js";
+import { sessionStatusLabel, launcherSummary, sidebarModel, sidebarRootActions } from "./mods/herdr-zen/model.js";
+
+test("errors stay visible but only input requests say Needs you", () => {
+  assert.equal(sessionStatusLabel("blocked", "error"), "Error");
+  assert.equal(sessionStatusLabel("blocked", "blocked"), "Needs you");
+  assert.equal(sessionStatusLabel("blocked", undefined), "Needs attention");
+  assert.equal(sessionStatusLabel("working", "error"), "Working");
+});
 
 const projects = [
   { id: "lab", name: "Lab", active: true, tabs: [] },

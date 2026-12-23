@@ -7,7 +7,7 @@ import { resultIndex, switcherResults } from "./switcher-model.js";
 import { statusIndicator } from "./status-indicator.js";
 
 const VISIBLE_ROWS = 8;
-const STATUS = { blocked: "Needs attention", done: "Finished", working: "Working", idle: "Idle" };
+import { sessionStatusLabel } from "./model.js";
 
 export class Switcher {
   constructor({ recent, current }, overlay, cx) {
@@ -48,7 +48,7 @@ export class Switcher {
     const session = row.kind === "session";
     const asleep = !session && sleepStates.get(row.id);
     const detail = asleep ? `${row.detail} · ${asleep.label}` : row.detail;
-    const description = [row.title, detail, session && STATUS[row.status]].filter(Boolean).join(" · ");
+    const description = [row.title, detail, session && sessionStatusLabel(row.status, row.kind === "session" && row.status === "blocked" ? terminals().find(t => t.address === row.id)?.status : null)].filter(Boolean).join(" · ");
     const button = Button.new(`zen-switch-${row.kind}-${row.id}`).h_flex().h(38).w_full().px(9).gap(8)
       .rounded(5).items_center().justify_start().text_color(t.foreground)
       .when(selected, el => el.bg(t.selected))

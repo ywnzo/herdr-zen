@@ -4,7 +4,7 @@ import {
   agents, checking, closeOverlay, focused, layout, machines, nextCommand, notify,
   openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, terminals, theme,
 } from "herdr";
-import { launcherSummary, sidebarModel, sidebarRootActions } from "./model.js";
+import { sessionStatusLabel, launcherSummary, sidebarModel, sidebarRootActions } from "./model.js";
 import {
   deviceSections, dropProject, FOLDERS_KEY, projectPosition, projectUndo,
   reorderProject, saveFolder, undoProjectMove,
@@ -24,7 +24,6 @@ import { completedChildren, projectSleepStates, zenChat, projectSleepPlan, ACTIO
 import { SessionMemory } from "./session-memory.js";
 
 const MOD = "herdr-zen";
-const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle" };
 const UNDO = "herdr-zen.project-undo";
 const COLLAPSED = "herdr-zen.collapsed-devices";
 const IDLE = "herdr-zen.show-idle";
@@ -485,9 +484,10 @@ export default class ZenSidebar extends View {
 
   agentRow(agent, project, attention, t) {
     const name = agentTitle(agent, project);
-    const chat = sleepChat(agent.address);
+    const term = terminals().find(t => t.address === agent.address);
+    const chat = zenChat(term);
     const sleeping = agent.app === "zen-sleep" || (chat && shared(SLEEP + chat) && agent.status === "idle");
-    const status = sleeping ? "Hibernating" : STATUS[agent.status] ?? "Agent";
+    const status = sleeping ? "Hibernating" : sessionStatusLabel(agent.status, term?.status) ?? "Agent";
     const context = attention ? `${status} · ${project?.name ?? agent.space_name}` : status;
     const tooltip = `${name} · ${context}`;
     const color = resolveColor(t, shared(SESSION_COLORS)?.[agent.pane]);
@@ -578,7 +578,7 @@ export default class ZenSidebar extends View {
     const view = sidebarModel(spacesNow, sessions, showIdle(activeId));
     if (props()?.launcher) {
       const { status, blocked, done, working, idle } = launcherSummary(view.attention, sessions);
-      const title = `Open launcher (Ctrl+Space) · ${blocked} waiting · ${done} finished · ${working} running · ${idle} idle`;
+      const title = `Open launcher (Ctrl+Space) · ${blocked} need attention · ${done} finished · ${working} running · ${idle} idle`;
       const compact = props()?.compactHeader === true;
       return h_flex().size_full().pt(compact ? 0 : 11).pl(5).items_center().justify_center()
         .child(Button.new("zen-workspace-launcher").size(compact ? 26 : 29).rounded(6).text_color(t.muted)
