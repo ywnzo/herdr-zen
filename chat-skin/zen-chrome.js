@@ -1,5 +1,6 @@
 import { div } from "gpui-kit";
 import { Button, h_flex, Popover, v_flex } from "gpui-base";
+import { ring } from "./chrome.js";
 import { icon, spansText, tildePath } from "./util.js";
 
 export function zenEmpty(view, t) {
@@ -55,7 +56,8 @@ export function zenFooter(view, t, { width }) {
         .child(icon("sparkles", 13))
         .when(width >= 225, b => b.child(div().max_w(80).truncate().child(level)))
         .on_click((_event, cx) => view.control("chip:thinking", cx))))
-    .when(width >= 420 && Boolean(context), el => el.child(div().text_size(11.5).text_color(t.dim).child(context)))
+    .when(Boolean(context), el => el.child(h_flex().id("zen-context-meter").h(27).px(4).items_center().flex_none()
+      .accessibility_label(context).tooltip(context).child(ring(percent, t))))
     .child(div().flex_1())
     .child(Popover.new("zen-chat-options-menu").anchor("bottom_right").open(Boolean(view.zenOptions))
       .on_open_change((open, cx) => { view.zenOptions = open; cx.notify(); })

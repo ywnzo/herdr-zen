@@ -290,6 +290,9 @@ def build(source, destination, license_path):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN.parent / "mods" / MODE / "reply-metadata.js", destination / "reply-metadata.js")
 
+    patch(destination / "chrome.js", [
+        ("function ring(pct, t) {", "export function ring(pct, t) {"),
+    ])
     patch(destination / "util.js", [
         ('export const MOD = "chat";', f'export const MOD = "{MOD}";'),
     ])

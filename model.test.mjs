@@ -21,9 +21,9 @@ test("the Sidebar background offers creation first and undo only when there’s 
   assert.deepEqual(sidebarRootActions(true).map(action => action.id), ["new-project", "new-folder", "reopen-project", "undo-move"]);
 });
 
-test("prioritizes decisions, then finished work, without duplicating agents", () => {
+test("lists decisions, finished work and running sessions while retaining project rows", () => {
   const view = sidebarModel(projects, agents, false);
-  assert.deepEqual(view.attention.map(item => item.address), ["blocked", "review"]);
+  assert.deepEqual(view.attention.map(item => item.address), ["blocked", "review", "busy", "remote"]);
   assert.deepEqual(view.projects[0].visible.map(item => item.address), ["current", "busy"]);
   assert.deepEqual(view.projects[1].visible, []);
   assert.equal(view.projects[1].working, 1);
@@ -34,7 +34,7 @@ test("discloses idle work only in the active project and keeps navigation determ
   const view = sidebarModel(projects, agents, true);
   assert.deepEqual(view.projects[0].visible.map(item => item.address), ["current", "busy", "old"]);
   assert.equal(view.projects[0].hiddenIdle, 0);
-  assert.deepEqual(view.order, ["blocked", "review", "current", "busy", "old", "remote"]);
+  assert.deepEqual(view.order, ["blocked", "review", "busy", "remote", "current", "old"]);
 });
 
 test("a shell-only workspace still appears and empty attention has no entries", () => {
@@ -53,13 +53,13 @@ test("the project only reports running work that the row list hides", () => {
 test("opening a finished session removes it from attention", () => {
   const viewed = agents.map(item => item.address === "review" ? { ...item, focused: true } : item);
   const view = sidebarModel(projects, viewed, false);
-  assert.deepEqual(view.attention.map(item => item.address), ["blocked"]);
+  assert.deepEqual(view.attention.map(item => item.address), ["blocked", "busy", "remote"]);
 });
 
 test("the switcher launcher shows attention before running work, then idle", () => {
   const { attention } = sidebarModel(projects, agents, false);
   assert.deepEqual(launcherSummary(attention, agents), { status: "blocked", blocked: 1, done: 1, working: 2, idle: 2 });
   assert.equal(launcherSummary(attention.slice(1), agents).status, "done");
-  assert.equal(launcherSummary([], agents).status, "working");
+  assert.equal(launcherSummary(attention.slice(2), agents).status, "working");
   assert.equal(launcherSummary([], [{ status: "idle" }]).status, "idle");
 });

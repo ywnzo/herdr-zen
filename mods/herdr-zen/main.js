@@ -402,7 +402,7 @@ export default class ZenSidebar extends View {
     const context = attention ? `${status} · ${project?.name ?? agent.space_name}` : status;
     const tooltip = `${name} · ${context}`;
     const color = resolveColor(t, shared(SESSION_COLORS)?.[agent.pane]);
-    return Button.new(`zen-agent-${agent.address}`).h_flex().items_center().justify_start()
+    return Button.new(`zen-${attention ? "attention" : "agent"}-${agent.address}`).h_flex().items_center().justify_start()
       .w_full().h(attention ? 38 : 28).px(8).gap(8).rounded(6).flex_shrink_0()
       .text_color(agent.status === "idle" ? t.muted : t.foreground)
       .when(agent.focused, el => el.bg(t.selected))
@@ -523,7 +523,7 @@ export default class ZenSidebar extends View {
       root.child(Button.new("zen-attention").h(30).w_full().h_flex().justify_center().items_center().gap(4)
         .rounded(6).text_color(t.foreground).hover(el => el.bg(t.hover))
         .accessibility_label(title).tooltip(title)
-        .child(launcherIndicator(t, blocked ? "blocked" : "done", { alsoFinished: finished }))
+        .child(launcherIndicator(t, blocked ? "blocked" : finished ? "done" : "working", { alsoFinished: finished }))
         .child(div().text_size(12).child(String(attention.length)))
         .on_click(() => openOverlay({ mod: MOD, kind: "popup", width: 272,
           height: Math.min(350, 44 + 38 * attention.length), props: { attention: true } })));

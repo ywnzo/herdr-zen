@@ -1,4 +1,4 @@
-const ATTENTION = { blocked: 0, done: 1 };
+const ATTENTION = { blocked: 0, done: 1, working: 2 };
 
 export function sidebarRootActions(hasUndo) {
   return [
@@ -11,7 +11,7 @@ export function sidebarRootActions(hasUndo) {
 
 export function launcherSummary(attention, sessions) {
   const blocked = attention.filter(agent => agent.status === "blocked").length;
-  const done = attention.length - blocked;
+  const done = attention.filter(agent => agent.status === "done").length;
   const working = sessions.filter(session => session.status === "working").length;
   const idle = sessions.filter(session => session.status === "idle" || (session.status === "done" && session.focused)).length;
   const status = blocked ? "blocked" : done ? "done" : working ? "working" : "idle";
@@ -22,7 +22,7 @@ export function sidebarModel(spaces, agents, showIdle) {
   const attention = agents.filter(agent => Object.hasOwn(ATTENTION, agent.status)
       && !(agent.status === "done" && agent.focused))
     .sort((a, b) => ATTENTION[a.status] - ATTENTION[b.status] || b.seq - a.seq);
-  const attentionIds = new Set(attention.map(agent => agent.address));
+  const attentionIds = new Set(attention.filter(agent => agent.status !== "working").map(agent => agent.address));
   const bySpace = new Map();
   for (const agent of agents) {
     const group = bySpace.get(agent.space) ?? [];

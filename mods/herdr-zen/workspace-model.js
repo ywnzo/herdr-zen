@@ -57,7 +57,9 @@ export function updateExpandedProjects(saved, id, open) {
 }
 
 export function workspaceRows(spaces, agents, tree, recent, expanded, query) {
-  const { attention, projects } = sidebarModel(spaces, agents, false);
+  const { attention: sidebarAttention, projects } = sidebarModel(spaces, agents, false);
+  // Running sessions already have a place in the launcher's recent list.
+  const attention = sidebarAttention.filter(agent => agent.status !== "working");
   const bySpace = new Map();
   const needsAttention = new Set(attention.map(agent => agent.address));
   for (const agent of agents) {
