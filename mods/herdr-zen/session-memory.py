@@ -25,6 +25,22 @@ def reference(term):
             app = Path(f"/proc/{int(term['pid'])}/comm").read_text().strip()
         except (ValueError, OSError):
             return None
+    if app == 'zen-sleep':
+        # A standby terminal has not exec'd its agent yet. Keep only the
+        # typed resume reference, never its Python command or process data.
+        args = term.get('argv') or []
+        if (len(args) != 6 or args[1] != '-I' or not args[2].endswith('/terminal-sleep.py')
+                or args[3] != 'standby' or args[4] != (term.get('labels') or {}).get('herdr-zen.sleep')):
+            return None
+        try:
+            provider, path, uid, folder, _, _ = json.loads(args[5])
+            if (provider not in ('pi', 'codex') or not UUID.fullmatch(uid)
+                    or not isinstance(folder, str) or not folder.startswith('/')
+                    or not isinstance(path, str) or not path.startswith('/') or not path.endswith('.jsonl')):
+                return None
+            return dict(app=provider, value=path if provider == 'pi' else uid, folder=folder)
+        except (ValueError, TypeError):
+            return None
     if app in ('claude-code', 'claude_code'):
         app = 'claude'
     if app not in FLAGS:

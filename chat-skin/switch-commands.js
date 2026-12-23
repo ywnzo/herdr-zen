@@ -1,5 +1,5 @@
 import { View, div } from "gpui-kit";
-import { checking, focused, hc, nextCommand, notify, panes, run, terminals } from "herdr";
+import { appHome, exec, checking, focused, hc, nextCommand, notify, panes, run, terminals } from "herdr";
 import { continueAsChat } from "./continue.js";
 import { readRegistry } from "./connection.js";
 import { finishReturn, switchError, paneSelector, planReturn, switchTarget } from "./switch-target.js";
@@ -13,6 +13,14 @@ export default class extends View {
     if (checking()) return;
     this.pending = new Map();
     this.parked = new Set();
+    this.lastPane = focused()?.pane;
+    cx.timer.every(250, cx => {
+      const current = focused();
+      if (!current?.pane || current.pane === this.lastPane) return;
+      this.lastPane = current.pane;
+      const token = this.sleepToken(current.terminal);
+      if (token) cx.spawn(async () => this.terminalPower(["wake", token]));
+    });
     cx.timer.every(500, cx => this.finishReturns(cx));
     cx.spawn(async () => {
       try {
@@ -25,7 +33,15 @@ export default class extends View {
       for (;;) {
         const command = await nextCommand();
         try {
-          if (command.startsWith("pane:")) await this.switchPane(command, cx);
+          if (command.startsWith("sleep:")) {
+            const [, slot, address, created] = command.split(":");
+            if (panes().some(p => p.pane === slot && p.terminal === address))
+              await this.terminalPower(["sleep", slot, address, created]);
+            else notify({ title: "The terminal pane changed. Try again." });
+          } else if (command.startsWith("wake:")) {
+            const token = this.sleepToken(command.slice(5));
+            if (token) await this.terminalPower(["wake", token]);
+          } else if (command.startsWith("pane:")) await this.switchPane(command, cx);
           else if (command.startsWith("continue:")) await continueAsChat(command.slice(9), cx);
           else if (command.startsWith("return:")) await this.returnToChat(command.slice(7), cx);
           else if (command.startsWith("show:")) {
@@ -37,6 +53,21 @@ export default class extends View {
         }
       }
     });
+  }
+
+  sleepToken(address) {
+    return terminals().find(t => t.address === address && !address.includes("/"))?.labels?.["herdr-zen.sleep"];
+  }
+
+  async terminalPower(args) {
+    try {
+      const helper = `${appHome()}/mods/herdr-zen/terminal-sleep.py`;
+      const result = await exec("python3", ["-I", helper, ...args], { timeout: 30000 });
+      if (result.code !== 0) throw Error(result.stderr.trim().split("\n").pop());
+    } catch (e) {
+      notify({ title: args[0] === "sleep" ? "Could not hibernate terminal" : "Could not wake terminal",
+        body: String(e.message || e).slice(0, 180), level: "warning" });
+    }
   }
 
   async switchPane(command, cx) {
