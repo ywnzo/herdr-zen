@@ -285,7 +285,12 @@ def build_sleep_host(destination, config):
     (host / "package.json").write_text('{"type":"module"}')
     shutil.copyfile(source, host / "main.js")
     shutil.copyfile(SKIN / "host-sleep.mjs", host / "host-sleep.mjs")
+    shutil.copyfile(SKIN / "subagent-cleanup.mjs", host / "subagent-cleanup.mjs")
     patch(host / "main.js", [
+        ('return serve(plan.serve, { hint: plan.hint, warning });',
+         'return serve(plan.serve, { hint: plan.hint, warning, zenChild: plan.provider === "pi" });'),
+        ('  term.start();\n  watch2?.start();',
+         '  term.start();\n  if (extra.zenChild) watchChild(chat, server, terminalId, chatId, exit);\n  watch2?.start();'),
         ('  async op(name, a) {',
          '  op(name, a) { return zenOperation(this, name, a); }\n  async awakeOp(name, a) {'),
         ('      phase: "starting",', '      phase: "starting", zenPower: true, zenSleeping: false,'),
@@ -293,6 +298,7 @@ def build_sleep_host(destination, config):
     ])
     with (host / "main.js").open("a") as out:
         out.write('\nimport { zenOperation } from "./host-sleep.mjs";\n')
+        out.write('import { watchChild } from "./subagent-cleanup.mjs";\n')
     patch(destination / "connection.js", [
         ('...hostArgv(cfg, host, Object.entries(env).map(([k, v]) => `${k}=${v}`))',
          '"/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), cfg.node || "node", '

@@ -46,6 +46,12 @@ Hover a Sidebar device heading (or **Projects**) to check session saving. Zen ch
 
 The Sidebar, Launcher, and tabs use Zen Mode’s compact status indicators: Morphing Infinity for working, Ripple for unread finishes, and a steady marker for requests that need input.
 
+### Automatic cleanup for local Pi subagents (Linux)
+
+To opt in, edit only the command in `~/.config/herdr-core/templates/pi-chat.md`. Keep your existing environment assignments and replace the quoted `herdr-chat-subagent` executable with `node "$HOME/.config/herdr-app/mods/herdr-zen-chat/herdr-chat-host/main.js" run`, retaining `--provider pi`. Use the Node binary from Chat's config. Restore the original command before uninstalling Zen.
+
+New `pi-chat` children check themselves every 30 seconds. Five minutes after Core marks the finished turn seen, an idle child exits if it has a saved conversation, no connected client or pane, no pending input or work, and no active dependents. It must still be tied to its live parent. Kept terminals, unread results, errors and main sessions are excluded. The transcript stays on disk, but the exited child can no longer accept follow-ups. This is separate from project hibernation. Already running stock hosts are not modified.
+
 ## Shortcuts
 
 | Action | Shortcut |
