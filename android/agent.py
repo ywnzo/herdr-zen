@@ -64,7 +64,7 @@ def _identity(row):
     key = [address, pid, info[19]]
     if not chat and not labels.get('herdr-chat.role'):
         return _digest(*key, info[5]), None
-    _require(labels.get('herdr-chat.role') == 'host' and re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', chat)
+    _require(labels.get('herdr-chat.role') in ('host', 'zen-host') and re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', chat)
              and int(info[5]) == pid)
     argv = _argv(pid)
     state = Path.home() / '.config/herdr-app/data/herdr-chat'

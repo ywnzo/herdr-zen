@@ -152,7 +152,7 @@ export default class extends View {
       if (owner) {
         const focus = focused();
         const host = terminals().find(item => item.address === focus?.terminal);
-        if (owner.tab === focus?.tab && (!focus.pane || host?.labels?.["herdr-chat.role"] === "host")) {
+        if (owner.tab === focus?.tab && (!focus.pane || ["host", "zen-host"].includes(host?.labels?.["herdr-chat.role"]))) {
           run("pane.focus", { pane: slot });
         }
         break;

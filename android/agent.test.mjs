@@ -87,6 +87,8 @@ rejected('stop',**a)
 check('accepts the generated Zen host only at its installed path', `
 argv[1]=str(Path.home()/'.config/herdr-app/mods/herdr-zen-chat/herdr-chat-host/main.js')
 assert call()['host']
+row['labels']['herdr-chat.role']='zen-host'
+assert call()['host']
 argv[1]='/tmp/herdr-chat-host/main.js'
 rejected('status')
 `);

@@ -287,6 +287,8 @@ def build_sleep_host(destination, config):
     shutil.copyfile(SKIN / "host-sleep.mjs", host / "host-sleep.mjs")
     shutil.copyfile(SKIN / "subagent-cleanup.mjs", host / "subagent-cleanup.mjs")
     patch(host / "main.js", [
+        ('me.labels?.["herdr-chat.role"] !== "host"',
+         '!["host", "zen-host"].includes(me.labels?.["herdr-chat.role"])'),
         ('return serve(plan.serve, { hint: plan.hint, warning });',
          'return serve(plan.serve, { hint: plan.hint, warning, zenChild: plan.provider === "pi" });'),
         ('  term.start();\n  watch2?.start();',
@@ -300,6 +302,8 @@ def build_sleep_host(destination, config):
         out.write('\nimport { zenOperation } from "./host-sleep.mjs";\n')
         out.write('import { watchChild } from "./subagent-cleanup.mjs";\n')
     patch(destination / "connection.js", [
+        # Stock Chat sweeps role=host against only its own mod's panes.
+        ('"herdr-chat.role=host"', '"herdr-chat.role=zen-host"'),
         ('...hostArgv(cfg, host, Object.entries(env).map(([k, v]) => `${k}=${v}`))',
          '"/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), cfg.node || "node", '
          '`${appHome()}/mods/${MOD}/herdr-chat-host/main.js`'),

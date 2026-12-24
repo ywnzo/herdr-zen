@@ -27,7 +27,7 @@ def _fresh(path, start):
 
 
 def _host(row, provider, pid, chat):
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", chat) or row["labels"].get("herdr-chat.role") != "host":
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", chat) or row["labels"].get("herdr-chat.role") not in ("host", "zen-host"):
         return None
     info = _proc(pid)
     argv = Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0")

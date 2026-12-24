@@ -8,6 +8,8 @@ test("parked chat host and linked terminal are one session in the same tab only"
     {address:"tui",labels:{"herdr-chat.zen-tui":"c"}}];
   assert.deepEqual(visibleSessions(agents, terms),agents.slice(1));
   assert.deepEqual(visibleSessions(agents.slice(0,1), terms),agents.slice(0,1));
+  terms[0].labels["herdr-chat.role"] = "zen-host";
+  assert.deepEqual(visibleSessions(agents, terms),agents.slice(1));
   agents[1].tab = "elsewhere";
   assert.deepEqual(visibleSessions(agents, terms),agents);
 });

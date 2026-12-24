@@ -17,6 +17,10 @@ test("live and replayed chat group adjacent calls between messages in event orde
   const dialogs = readFileSync(join(dest, "dialogs.js"), "utf8");
   const main = readFileSync(join(dest, "main.js"), "utf8");
   assert.ok(!main.includes("sweepOrphans("), "a chat view must not reap other hosts");
+  if (existsSync(join(dest, "herdr-chat-host/main.js"))) {
+    assert.ok(readFileSync(join(dest, "connection.js"), "utf8").includes("herdr-chat.role=zen-host"));
+    assert.ok(readFileSync(join(dest, "herdr-chat-host/main.js"), "utf8").includes('["host", "zen-host"].includes(me.labels'));
+  }
   const Card = Function(dialogs.slice(dialogs.indexOf("export class DialogCard")).replace("export class", "return class"))();
   const ask = Function("return ({" + main.slice(main.indexOf("  askAction(a, d, cx) {")).split("\n  }")[0] + "\n}}).askAction")();
   const dialog = Object.assign(Object.create(Card.prototype), { sel: 0, value: () => "not safe" });

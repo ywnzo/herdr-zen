@@ -35,7 +35,7 @@ export function visibleSessions(agents, terminals) {
   }
   return agents.filter(agent => {
     const host = labels.get(agent.address);
-    if (host?.["herdr-chat.role"] !== "host") return true;
+    if (!["host", "zen-host"].includes(host?.["herdr-chat.role"])) return true;
     const tui = linked.get(host["herdr-chat.chat"]);
     return !tui || tui.space !== agent.space || tui.tab !== agent.tab;
   });
