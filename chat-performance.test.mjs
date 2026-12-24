@@ -16,6 +16,7 @@ test("live and replayed chat group adjacent calls between messages in event orde
   const { buildRows, defaultOpen, groupCards } = await import(pathToFileURL(join(dest, "rows.js")));
   const dialogs = readFileSync(join(dest, "dialogs.js"), "utf8");
   const main = readFileSync(join(dest, "main.js"), "utf8");
+  assert.ok(!main.includes("sweepOrphans("), "a chat view must not reap other hosts");
   const Card = Function(dialogs.slice(dialogs.indexOf("export class DialogCard")).replace("export class", "return class"))();
   const ask = Function("return ({" + main.slice(main.indexOf("  askAction(a, d, cx) {")).split("\n  }")[0] + "\n}}).askAction")();
   const dialog = Object.assign(Object.create(Card.prototype), { sel: 0, value: () => "not safe" });

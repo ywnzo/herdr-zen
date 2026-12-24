@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { visibleSessions } from "./mods/herdr-zen/model.js";
+
+test("parked chat host and linked terminal are one session in the same tab only", () => {
+  const agents = ["host","tui","other"].map(address => ({address,space:"s",tab:"t"}));
+  const terms = [{address:"host",labels:{"herdr-chat.chat":"c","herdr-chat.role":"host"}},
+    {address:"tui",labels:{"herdr-chat.zen-tui":"c"}}];
+  assert.deepEqual(visibleSessions(agents, terms),agents.slice(1));
+  assert.deepEqual(visibleSessions(agents.slice(0,1), terms),agents.slice(0,1));
+  agents[1].tab = "elsewhere";
+  assert.deepEqual(visibleSessions(agents, terms),agents);
+});
 import { sessionStatusLabel, launcherSummary, sidebarModel, sidebarRootActions } from "./mods/herdr-zen/model.js";
 
 test("errors stay visible but only input requests say Needs you", () => {

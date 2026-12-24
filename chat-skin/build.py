@@ -351,6 +351,17 @@ def build(source, destination, license_path):
         shutil.copyfile(SKIN / name, destination / name)
     shutil.copyfile(SKIN.parent / "mods" / MODE / "reply-metadata.js", destination / "reply-metadata.js")
 
+    # Each renderer sees only its own mod's panes, but Core terminals and
+    # attachments are shared. Let the host's own pane watcher govern its lifetime.
+    main = destination / "main.js"
+    source_text = main.read_text()
+    start = source_text.index("  // A host terminal that shouldn't run")
+    end = source_text.index("  syncCode(cx) {", start)
+    main.write_text(source_text[:start] + source_text[end:])
+    patch(main, [
+        ("    if (Date.now() - (this.sweptAt ?? 0) > 30000) this.sweepOrphans(cx);", ""),
+        ("readConfig, readRegistry, registeredHost, runsHost", "readConfig"),
+    ])
     patch(destination / "chrome.js", [
         ("function ring(pct, t) {", "export function ring(pct, t) {"),
     ])

@@ -9,9 +9,9 @@ import { zenOperation, hostQuiet, verifiedFile, childFree } from './chat-skin/ho
 const state = { provider:'pi', phase:'idle', sessionFile:'/saved', queue:{steering:[],followUp:[]} };
 const view = {store:{state,loaded:true}, composer:{value:'',chips:[]}, conn:{status:'connected',pending:new Map()}, replacing:()=>false};
 test('only hidden idle chats count down; Never disables automatic hibernation',()=>{
-  assert.equal(sleepDelay(),1800000);
+  assert.equal(sleepDelay(),0);
   for (const n of [0,15,30,60]) assert.equal(sleepDelay(n),n*60000);
-  assert.equal(sleepDelay(1),1800000);
+  assert.equal(sleepDelay(1),0);
   assert.ok(quietChat(view,'idle',false));
   for (const status of ['working','blocked','done',undefined]) assert.ok(!quietChat(view,status,false));
   for (const composer of [{value:'draft'}, {chips:[{}]}]) assert.ok(!quietChat({...view,composer},'idle',false));
@@ -30,7 +30,7 @@ test('host independently refuses competing work, pending messages and unsupporte
 });
 
 test('30 minute uninterrupted inactivity, keep awake, Never and automatic wake', async () => {
-  const calls = [], values = new Map(), tasks = [];
+  const calls = [], values = new Map([[TIMEOUT,30]]), tasks = [];
   const agent = {address:"t2",status:"idle"};
   const v = {...view, chat:"key", placeFrom:"doc", myPane:()=>({pane:"p"}),
     store:{loaded:true,state:{...state,zenPower:true}},
@@ -51,7 +51,7 @@ test('30 minute uninterrupted inactivity, keep awake, Never and automatic wake',
   values.set(KEEP+"key",true); await tick(1800000);
   values.clear(); await tick(0); values.set(TIMEOUT,0); await tick(1800000);
   assert.deepEqual(calls,[]);
-  values.clear(); await tick(0); await tick(1800000);
+  values.set(TIMEOUT,30); await tick(0); await tick(1800000);
   assert.deepEqual(calls,["zen_sleep"]);
   v.store.state.zenSleeping=true;
   await tick(0); await tick(0,true); await tick(0,true);

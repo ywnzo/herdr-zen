@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
+import { sessionsNow } from "./sessions.js";
 import { Button, h_flex, Input, InputState, v_flex } from "gpui-base";
-import { agents, closeOverlay, run, shared, spaces, terminals } from "herdr";
+import { closeOverlay, run, shared, spaces, terminals } from "herdr";
 import { sleepIndicator } from "./sleep-indicator.js";
 import { projectSleepStates } from "./hibernate.js";
 import { resultIndex, switcherResults } from "./switcher-model.js";
@@ -33,7 +34,7 @@ export class Switcher {
 
   results() {
     const query = this.input.value();
-    const rows = switcherResults(spaces(), agents(), this.recent, query);
+    const rows = switcherResults(spaces(), sessionsNow(), this.recent, query);
     return { rows, selected: resultIndex(rows, this.index, this.current, query) };
   }
 
@@ -75,7 +76,7 @@ export class Switcher {
         cx.notify();
       });
     if (visible.length) {
-      const sleepStates = projectSleepStates(agents(), terminals(), shared);
+      const sleepStates = projectSleepStates(sessionsNow(), terminals(), shared);
       list.children(visible.map((row, i) => this.row(row, this.start + i === selected, t, sleepStates)));
     } else {
       list.child(div().px(9).py(10).text_size(13).text_color(t.muted).child("No matching projects or sessions"));

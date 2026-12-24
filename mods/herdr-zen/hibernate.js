@@ -71,7 +71,7 @@ export function projectSleepPlan(space, agents, terminals, shared, confirmed) {
 }
 
 export function sleepDelay(minutes) {
-  return ([0, 15, 30, 60].includes(minutes) ? minutes : 30) * 60000;
+  return ([0, 15, 30, 60].includes(minutes) ? minutes : 0) * 60000;
 }
 
 export function quietChat(v, status, children) {

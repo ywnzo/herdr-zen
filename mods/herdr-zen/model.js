@@ -25,6 +25,22 @@ export function launcherSummary(attention, sessions) {
   return { status, blocked, done, working, idle };
 }
 
+// During terminal handoff GPUI reports both the TUI and its parked Chat host.
+export function visibleSessions(agents, terminals) {
+  const labels = new Map(terminals.map(t => [t.address, t.labels]));
+  const linked = new Map();
+  for (const agent of agents) {
+    const chat = labels.get(agent.address)?.["herdr-chat.zen-tui"];
+    if (chat && agent.tab && agent.space) linked.set(chat, agent);
+  }
+  return agents.filter(agent => {
+    const host = labels.get(agent.address);
+    if (host?.["herdr-chat.role"] !== "host") return true;
+    const tui = linked.get(host["herdr-chat.chat"]);
+    return !tui || tui.space !== agent.space || tui.tab !== agent.tab;
+  });
+}
+
 export function sidebarModel(spaces, agents, showIdle) {
   const attention = agents.filter(agent => Object.hasOwn(ATTENTION, agent.status)
       && !(agent.status === "done" && agent.focused))

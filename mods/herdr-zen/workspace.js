@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
+import { sessionsNow } from "./sessions.js";
 import { Button, h_flex, Input, InputState, ScrollHandle, v_flex } from "gpui-base";
-import { agents, closeOverlay, run, setShared, shared, spaces, terminals } from "herdr";
+import { closeOverlay, run, setShared, shared, spaces, terminals } from "herdr";
 import { Editor, loadFolders, PROJECT_COLORS, resolveColor, SESSION_COLORS } from "./editor.js";
 import { launcherIndicator } from "./launcher-indicator.js";
 import {
@@ -28,7 +29,7 @@ export class WorkspaceSwitcher {
     this.scroll = ScrollHandle.new();
     this.focus = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Find a project, folder, or session…" });
-    const sessions = agents();
+    const sessions = sessionsNow();
     const saved = shared(WORKSPACE_RESUME);
     const { row, interrupted } = resumeSelection(this.rows(sessions, ""), sessions, saved);
     this.blocked = sessions.filter(agent => agent.status === "blocked").map(agent => [agent.address, agent.since ?? null]);
@@ -60,7 +61,7 @@ export class WorkspaceSwitcher {
 
   snapshot() {
     const query = this.input.value().trim();
-    const rows = this.rows(agents(), query);
+    const rows = this.rows(sessionsNow(), query);
     return { query, rows, selection: workspaceSelection(rows, this.selected) };
   }
 

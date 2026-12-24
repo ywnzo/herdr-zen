@@ -1,10 +1,11 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import {
-  agents, checking, closeOverlay, focused, layout, machines, nextCommand, notify,
+  checking, closeOverlay, focused, layout, machines, nextCommand, notify,
   openOverlay, panes, props, run, setAgentOrder, setShared, shared, spaces, terminals, theme,
 } from "herdr";
 import { sessionStatusLabel, launcherSummary, sidebarModel, sidebarRootActions } from "./model.js";
+import { sessionsNow } from "./sessions.js";
 import {
   deviceSections, dropProject, FOLDERS_KEY, projectPosition, projectUndo,
   reorderProject, saveFolder, undoProjectMove,
@@ -73,7 +74,7 @@ function undoLastMove() {
 }
 
 function nextAttention() {
-  const { attention } = sidebarModel(spaces(), agents(), false);
+  const { attention } = sidebarModel(spaces(), sessionsNow(), false);
   if (!attention.length) return notify({ title: "No agents need attention", timeout: 1800 });
   const focused = attention.findIndex(agent => agent.focused);
   run("agent.focus", { terminal: attention[(focused + 1) % attention.length].address });
@@ -159,7 +160,7 @@ export default class ZenSidebar extends View {
           continue;
         }
         if (command === "edit-session") {
-          const agent = agents().find(agent => agent.focused);
+          const agent = sessionsNow().find(agent => agent.focused);
           if (agent) this.editSession(agent, spaces().find(space => space.id === agent.space));
           else notify({ title: "Focus an agent session first", timeout: 1800 });
           continue;
@@ -207,7 +208,7 @@ export default class ZenSidebar extends View {
   }
 
   openSwitcher() {
-    const current = this.recordFocus(agents());
+    const current = this.recordFocus(sessionsNow());
     if (props()?.launcher) {
       openOverlay({ mod: MOD, kind: "popup", at: "top", offset: 46, width: 560, height: 0.76,
         props: { workspace: { recent: this.recent, current } } });
@@ -269,7 +270,7 @@ export default class ZenSidebar extends View {
   }
 
   jumpBack() {
-    const sessions = agents();
+    const sessions = sessionsNow();
     const address = previousSession(this.recent, sessions, this.recordFocus(sessions));
     if (address) run("agent.focus", { terminal: address });
     else notify({ title: "No previous live session", timeout: 1800 });
@@ -300,7 +301,7 @@ export default class ZenSidebar extends View {
 
   menuItems(menu, workspace) {
     const projects = spaces();
-    const sessions = agents();
+    const sessions = sessionsNow();
     const edit = workspace?.edit ?? openEditor;
     const leave = (command, args) => {
       workspace?.close();
@@ -313,7 +314,7 @@ export default class ZenSidebar extends View {
     if (menu.kind === "project-sleep") return [
       ["Cancel", () => {}],
       ["Hibernate project", () => {
-        const targets = projectSleepPlan(menu.id, agents(), terminals(), shared, menu.targets);
+        const targets = projectSleepPlan(menu.id, sessionsNow(), terminals(), shared, menu.targets);
         if (!targets.length) return notify({ title: "No eligible sessions left in this project." });
         for (const t of targets) {
           if (t.chat) requestPower(t.chat, t.address, t.action, menu.id);
@@ -398,7 +399,7 @@ export default class ZenSidebar extends View {
         ...(!workspace && sessions.some(agent => agent.space === space.id && agent.status === "idle" && !agent.focused)
           ? [[showIdle(space.id) ? "Hide idle sessions" : "Show idle sessions", () => toggleIdle(space.id)]] : []),
         ...(!space.machine ? [["Hibernate project…", () => {
-          const targets = projectSleepPlan(space.id, agents(), terminals(), shared);
+          const targets = projectSleepPlan(space.id, sessionsNow(), terminals(), shared);
           if (!targets.length) return notify({ title: "No eligible idle sessions in this project." });
           workspace?.close();
           openOverlay({ mod: MOD, kind: "dialog", width: 360,
@@ -573,7 +574,7 @@ export default class ZenSidebar extends View {
     if (props()?.menu) return this.renderMenu(props().menu, t);
     const spacesNow = spaces();
     const activeId = spacesNow.find(space => space.active)?.id;
-    const sessions = agents();
+    const sessions = sessionsNow();
     if (!props()?.attention) this.recordFocus(sessions);
     const view = sidebarModel(spacesNow, sessions, showIdle(activeId));
     if (props()?.launcher) {
