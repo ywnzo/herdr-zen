@@ -73,6 +73,33 @@ def chunk(data=image,**args):
 function check(name, code) {
   test(name, () => execFileSync('python3', ['-c', fixture + code], { cwd: new URL('.', import.meta.url) }));
 }
+check('verified Pi terminal gate returns complete text and rejects a replaced request', `
+import socket
+row.update(labels={'herdr-chat.session':str(path)}, status=dict(state='blocked', app='pi'))
+session = g['_session'](path, 'pi')
+folder = Path.home()/'.local/share/herdr-zen/gates'
+folder.mkdir(parents=True, mode=0o700)
+pending = dict(id='first',terminal='t1',session=str(path),command='echo hello\\n'+'x'*5000)
+class Gate(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.wfile.write(json.dumps(pending).encode()+b'\\n')
+        line=self.rfile.readline()
+        if line:
+            sent.append(json.loads(line))
+            self.wfile.write(b'{"ok":true}\\n')
+gate=socketserver.UnixStreamServer(str(folder/str(pid)),Gate)
+threading.Thread(target=gate.serve_forever,daemon=True).start()
+s=call(session=session)
+assert s['permission']['command']==pending['command']
+a=dict(session=session,owner=s['owner'],review=s['permission']['review'],choice='Yes',confirmed=True)
+rejected('answer',**dict(a, session='wrong'))
+pending['id']='changed'
+rejected('answer',**a)
+assert not sent
+pending['id']='first'
+call('answer',**a)
+assert sent==[dict(id='first',choice='Yes')]
+`)
 check('abort requires the matching active session without a dialog', `
 a=dict(session=g['_session'](path,'pi'))
 rejected('stop',**a)

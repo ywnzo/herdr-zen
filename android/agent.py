@@ -9,6 +9,7 @@ import re
 import secrets
 import socket
 import stat
+import struct
 import time
 
 
@@ -140,7 +141,11 @@ def _permission(state, owner, issued, secret):
     if not choices:
         return None
     body = '\n\n'.join(filter(None, [d['title'], d.get('message'), tool and tool['name'], tool and tool['args']]))
-    return dict(body=body, choices=choices, fingerprint=_digest(owner, d),
+    command = ''
+    if gate:
+        command = d['title'].split('Dangerous command:', 1)[1].rstrip().removesuffix('Allow?')
+        command = command.removeprefix('\n\n  ').removesuffix('\n\n')
+    return dict(body=body, command=command, choices=choices, fingerprint=_digest(owner, d),
                 review=f'{issued}:{_digest(secret, owner, issued, d)}')
 
 
@@ -317,6 +322,36 @@ def _host(row, request, owner, meta, sock, stream):
     raise ValueError
 
 
+def _terminal_gate(row, request, owner):
+    pid = int(_proc(row['pid'])[5])
+    folder = Path.home() / '.local/share/herdr-zen/gates'
+    path = folder / str(pid)
+    if pid <= 1 or not path.is_socket():
+        return None
+    info = folder.lstat()
+    _require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(2)
+        sock.connect(str(path))
+        peer, uid, _ = struct.unpack('3i', sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        _require(peer == pid and uid == os.getuid())
+        with sock.makefile('rwb') as stream:
+            d = _read(stream)
+            _require(d['terminal'] == row['address'] and d['session'] == row['labels']['herdr-chat.session'])
+            _require(request.get('session') == _session(Path(d['session']), 'pi') and _identity(row)[0] == owner)
+            command = d['command']
+            _require(isinstance(command, str) and command and len(json.dumps(d)) < 300000)
+            review = _digest(owner, d)
+            if request['action'] == 'status':
+                return dict(command=command, body='Dangerous command:\n' + command, review=review,
+                            fingerprint=review, choices=[dict(id='No', kind='deny', label='Deny'),
+                                                         dict(id='Yes', kind='allow', label='Approve')])
+            _require(request['review'] == review and request['choice'] in ('Yes', 'No'))
+            _write(stream, dict(id=d['id'], choice=request['choice']))
+            _require(_read(stream)['ok'] is True)
+            return dict(ok=True)
+
+
 def handle(row, request):
     try:
         owner, meta = _identity(row)
@@ -332,7 +367,15 @@ def handle(row, request):
             _require(request.get('confirmed') is True and action in ('reference', 'answer', 'send', 'sendFile'))
         if not meta:
             if action == 'status':
-                return dict(host=False, owner=owner)
+                result = dict(host=False, owner=owner)
+                if (row.get('status') or {}).get('app') == 'pi' and request.get('session'):
+                    result['permission'] = _terminal_gate(row, request, owner)
+                return result
+            if action == 'answer':
+                _require((row.get('status') or {}).get('app') == 'pi')
+                result = _terminal_gate(row, request, owner)
+                _require(result)
+                return result
             _require(action == 'reference')
             return dict(path=str(_upload(owner, request)))
         with socket.create_connection(('127.0.0.1', meta['port']), timeout=6) as sock:

@@ -88,7 +88,16 @@ until you connect. Demo edits are temporary.
 - Chat shows pending prompts above your saved draft. **Answer** opens a
   form for hosted questions, multiple selections, confirmations and text
   replies. **Review permission** shows the command before you decide.
-  For terminal agents, **Answer in terminal** opens the live terminal in
+  Pi's dangerous command requests show the full wrapped command and
+  **Deny** / **Approve** in Chat. Very long commands scroll vertically.
+  For Linux Pi terminals, update the bridge, then run
+  `python3 android/install-pi-gate.py` from the checkout on the Pi machine.
+  This opt-in installer only patches the original example permission-gate.ts.
+  Use `/reload` in existing Pi terminals before the next request. While a
+  prompt is open, processes running under your Unix account can respond
+  via a private socket. Only enable this on a trusted account. No keys
+  are sent to the shell. Already open requests need a desktop response.
+  For other terminal prompts, **Answer in terminal** opens the live terminal in
   Chat with navigation keys. This works for blocked terminals and recognized
   Pi questionnaire screens. Other terminal UIs may require Terminal mode.
   Update the SSH bridge for these features. Unsupported host approvals

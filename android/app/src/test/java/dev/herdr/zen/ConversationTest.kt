@@ -5,6 +5,12 @@ import org.junit.Test
 
 class ConversationTest {
     @Test
+    fun fullCommandPreservesLongLinesAndExposesHiddenControls() {
+        val command = "echo " + "x".repeat(9000) + "\nsecond\tline"
+        assertEquals(command + "\\u202eend", visibleCommand(command + "\u202eend"))
+    }
+
+    @Test
     fun liveClarificationPreview() {
         val question = "Which language?\n→ Kotlin\n  Java\n↑↓ navigate • Enter select • Esc cancel"
         assertTrue(terminalPrompt(question, false)!!.contains("Which language?"))

@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -89,6 +91,87 @@ private fun readAttachment(resolver: ContentResolver, uri: Uri): Attachment {
 private fun agentRequest(action: String, owner: String) =
     JSONObject().put("op", "agent").put("action", action).put("owner", owner)
 
+internal fun visibleCommand(command: String) = buildString {
+    for (c in command) {
+        if (c != '\n' && c != '\t' && (c.isISOControl() || c.category == CharCategory.FORMAT))
+            append("\\u" + c.code.toString(16).padStart(4, '0'))
+        else append(c)
+    }
+}
+
+@Composable
+private fun CommandReview(command: String, busy: Boolean, respond: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(true) }
+    val scroll = rememberScrollState()
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        HorizontalDivider()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Icon(
+                Icons.Outlined.Security,
+                null,
+                tint = colors.primary,
+                modifier = Modifier.size(19.dp),
+            )
+            Text(
+                "Run this command?",
+                Modifier.weight(1f).padding(start = 9.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (
+                !expanded ||
+                    scroll.maxValue > 0 ||
+                    scroll.viewportSize >
+                        with(androidx.compose.ui.platform.LocalDensity.current) {
+                            228.dp.roundToPx()
+                        }
+            )
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Collapse" else "Expand")
+                }
+        }
+        Surface(
+            modifier = Modifier.weight(1f, fill = false),
+            color = colors.surfaceVariant,
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            SelectionContainer {
+                Text(
+                    remember(command) { visibleCommand(command) },
+                    Modifier.fillMaxWidth()
+                        .heightIn(
+                            max = if (expanded) androidx.compose.ui.unit.Dp.Unspecified else 228.dp
+                        )
+                        .verticalScroll(scroll)
+                        .padding(12.dp),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    softWrap = true,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+                onClick = { respond("No") },
+            ) {
+                Text("Deny")
+            }
+            Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { respond("Yes") }) {
+                Text("Approve")
+            }
+        }
+    }
+}
+
 internal fun commandPrompt(screen: String): String? {
     val start = screen.lastIndexOf("Dangerous command:")
     if (start < 0) return null
@@ -119,7 +202,8 @@ private fun AgentControls(vm: Workspace, target: Target, placeholder: String) {
     var notice by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(lifecycle, refresh) {
+    val active = vm.terminal?.state in listOf("blocked", "working")
+    LaunchedEffect(lifecycle, refresh, active) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 while (isActive) {
@@ -133,7 +217,7 @@ private fun AgentControls(vm: Workspace, target: Target, placeholder: String) {
                                 null
                             }
                     }
-                    delay(if (status?.optBoolean("host") == false) 15000 else 4000)
+                    delay(if (status?.optBoolean("host") == false && !active) 15000 else 2000)
                 }
             } finally {
                 status = null
@@ -196,7 +280,8 @@ private fun AgentControls(vm: Workspace, target: Target, placeholder: String) {
         if (hosted || !(blocked || vm.terminal?.state == "working")) null
         else remember(blocked, vm.data.screen) { terminalPrompt(vm.data.screen, blocked) }
     var answering by remember { mutableStateOf(false) }
-    if (answering && !hosted && (blocked || live != null)) {
+    val command = permission?.optString("command").orEmpty()
+    if (answering && command.isEmpty() && !hosted && (blocked || live != null)) {
         vm.connection(target)?.let { ssh ->
             Column(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
                 TextButton(onClick = { answering = false }) { Text("Back to chat") }
@@ -212,7 +297,24 @@ private fun AgentControls(vm: Workspace, target: Target, placeholder: String) {
         return
     }
     LaunchedEffect(blocked, live) { if (!blocked && live == null) answering = false }
-    if (permission != null || prompt != null || blocked || live != null) {
+    if (command.isNotEmpty() && permission != null) {
+        key(permission.getString("fingerprint")) {
+            CommandReview(command, busy) { choice ->
+                perform {
+                    vm.call(
+                        target,
+                        agentRequest("answer", current.getString("owner"))
+                            .put("session", session)
+                            .put("review", permission.getString("review"))
+                            .put("choice", choice)
+                            .put("confirmed", true),
+                    )
+                    status = null
+                    if (choice == "Yes") "Approved" else "Denied"
+                }
+            }
+        }
+    } else if (permission != null || prompt != null || blocked || live != null) {
         val body =
             permission?.getString("body")
                 ?: prompt?.let {
