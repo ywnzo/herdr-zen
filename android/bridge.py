@@ -35,6 +35,14 @@ def child(*args, interactive=False):
                 process.kill()
 
 
+def prompt_screen(address, state):
+    screen = run("hc", "read", "--lines", "0", "--", address)[-64000:]
+    if state == "blocked" or any(marker in screen for marker in (
+            "Enter select • Esc cancel", "Enter confirm • Esc cancel", "Enter to submit • Esc to cancel")):
+        return screen
+    return ""
+
+
 def run(*args, limit=1_000_000, optional=False):
     with child(*args) as process:
         data = process.stdout.read(limit + 1)
@@ -546,8 +554,11 @@ def handle(request):
             raise BridgeError(str(exc)) from exc
     if op == "history":
         row = live[address]
-        return dict(**conversation(row, request.get("cursor")),
-                    state=(row.get("status") or {}).get("state") or "live")
+        state = (row.get("status") or {}).get("state") or "live"
+        result = dict(**conversation(row, request.get("cursor")), state=state)
+        if state in ("blocked", "working") and not (row.get("labels") or {}).get("herdr-chat.chat"):
+            result["screen"] = prompt_screen(address, state)
+        return result
     if op in ("send", "stop"):
         text = request.get("text")
         if op == "send" and (not isinstance(text, str) or not text.strip() or "\0" in text):
@@ -559,6 +570,9 @@ def handle(request):
                     action="stop" if op == "stop" else "message", text=text, session=request.get("session")))
             except ValueError as exc:
                 raise BridgeError("Chat unavailable or awaiting approval; refresh before retrying") from exc
+        state = (row.get("status") or {}).get("state")
+        if state == "blocked" or (op == "send" and state == "working" and prompt_screen(address, state)):
+            raise BridgeError("Review the pending terminal prompt before sending")
         if not request.get("session") or conversation(row).get("session") != request["session"]:
             raise BridgeError("Agent session changed; refresh first")
         if op == "stop":
@@ -580,7 +594,10 @@ def handle(request):
         return update(root, request)
     row = live[address]
     cwd = (row.get("foreground") or {}).get("cwd") or row.get("cwd") or str(root)
-    return dict(**conversation(row), usage=usage(), screen=run("hc", "read", "--lines", "150", "--", address)[-64000:],
+    state = (row.get("status") or {}).get("state")
+    screen = (prompt_screen(address, state) if state in ("blocked", "working") else
+              run("hc", "read", "--lines", "150", "--", address)[-64000:])
+    return dict(**conversation(row), usage=usage(), screen=screen,
                 branch=git("branch", "--show-current").strip(), cwd=cwd,
                 **todo_snapshot(root, request),
                 files=project_files(root),

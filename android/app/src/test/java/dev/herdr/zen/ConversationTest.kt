@@ -5,6 +5,26 @@ import org.junit.Test
 
 class ConversationTest {
     @Test
+    fun liveClarificationPreview() {
+        val question = "Which language?\n→ Kotlin\n  Java\n↑↓ navigate • Enter select • Esc cancel"
+        assertTrue(terminalPrompt(question, false)!!.contains("Which language?"))
+        assertNull(terminalPrompt("regular output", false))
+        assertEquals("Approve edit?", terminalPrompt("Approve edit?", true))
+    }
+
+    @Test
+    fun onlyExtractLiveCommandPrompt() {
+        val screen =
+            "private history\n⚠️ Dangerous command:\n\n  echo test\n  second line\n\nAllow?\n\n→ Yes\n  No\n\n↑↓ navigate  enter select"
+        assertEquals(
+            "⚠️ Dangerous command:\n\n  echo test\n  second line\n\nAllow?",
+            commandPrompt(screen),
+        )
+        assertNull(commandPrompt(screen.substringBefore("Allow?")))
+        assertNull(commandPrompt("other output"))
+    }
+
+    @Test
     fun latestEvenWhenReopeningHistory() {
         assertEquals(21, chatScroll(true, true, 20, 20, true, false))
         assertEquals(20, chatScroll(true, false, 20, 20, false, false))

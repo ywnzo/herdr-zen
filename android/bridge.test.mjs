@@ -224,6 +224,9 @@ test("requires exact current membership and passes text as one literal argument"
   send.session="verified";
   assert.deepEqual(call(send), { ok: true });
   assert.deepEqual(JSON.parse(readFileSync(sent)), ["send", "--", "t1b", send.text]);
+  terminals[0].status = {state:"blocked",app:"pi"};
+  assert.ok(call(send).error);
+  assert.ok(call({op:"history"}).screen.trimEnd().endsWith("tail"));
   terminals[0].state = "finished";
   assert.ok(call(send).error);
 });

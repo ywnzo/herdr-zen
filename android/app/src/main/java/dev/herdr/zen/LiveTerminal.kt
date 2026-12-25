@@ -77,7 +77,13 @@ private val keys =
     )
 
 @Composable
-fun LiveTerminal(ssh: Ssh, target: Target, paper: Boolean, modifier: Modifier = Modifier) {
+fun LiveTerminal(
+    ssh: Ssh,
+    target: Target,
+    paper: Boolean,
+    modifier: Modifier = Modifier,
+    promptMode: Boolean = false,
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var attempt by remember { mutableStateOf(0) }
     key(ssh, target, paper, lifecycle, attempt) {
@@ -118,7 +124,14 @@ fun LiveTerminal(ssh: Ssh, target: Target, paper: Boolean, modifier: Modifier = 
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                     if (status.isNotEmpty()) Text(status)
                     else
-                        for ((label, input) in keys) {
+                        for ((label, input) in
+                            if (promptMode)
+                                keys.sortedBy {
+                                    listOf("↑", "↓", "Enter", "Esc", "Tab", "←", "→")
+                                        .indexOf(it.first)
+                                        .let { n -> if (n < 0) 10 else n }
+                                }
+                            else keys) {
                             TextButton(onClick = { page?.receive("i$input") }) { Text(label) }
                         }
                 }

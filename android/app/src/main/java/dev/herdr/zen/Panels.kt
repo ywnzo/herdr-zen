@@ -478,12 +478,18 @@ fun ColumnScope.Conversation(vm: Workspace, page: Page) {
             ) {
                 Text("Return to live conversation")
             }
-        else Composer(vm, page, "Message $agent")
+        else if (vm.demo) Composer(vm, page, "Message $agent")
+        else AgentActions(vm, "Message $agent")
     }
 }
 
 @Composable
-private fun Composer(vm: Workspace, source: Page, placeholder: String) {
+internal fun Composer(
+    vm: Workspace,
+    source: Page,
+    placeholder: String,
+    attach: (@Composable () -> Unit)? = null,
+) {
     val key = vm.target to source
     val draft = vm.drafts[key].orEmpty()
     val task = source == Page.Todo
@@ -536,11 +542,7 @@ private fun Composer(vm: Workspace, source: Page, placeholder: String) {
                 unfocusedContainerColor = colors.surfaceContainer,
                 focusedContainerColor = colors.surfaceContainer,
             ),
-        leadingIcon =
-            if (vm.demo || task) null
-            else {
-                { key(vm.target) { AgentActions(vm) } }
-            },
+        leadingIcon = attach,
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (

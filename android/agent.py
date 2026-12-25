@@ -118,7 +118,11 @@ def _read(stream):
 
 def _permission(state, owner, issued, secret):
     d = state['dialog']
-    if not d or d['method'] != 'permission':
+    gate = (d and state['provider'] == 'pi' and d['method'] == 'select'
+            and d.get('options') == ['Yes', 'No']
+            and d['title'].startswith(('⚠️ Dangerous command:', '⚠ Dangerous command:'))
+            and d['title'].rstrip().endswith('Allow?'))
+    if not d or (d['method'] != 'permission' and not gate):
         return None
     now = time.time()
     _require(type(issued) is int and 0 <= now - issued <= 90 and d.get('timeoutAt', (now + 1) * 1000) > now * 1000)
@@ -126,16 +130,70 @@ def _permission(state, owner, issued, secret):
     tool = d.get('tool')
     if tool and (not tool.get('args') or tool['args'].endswith('\n…')):
         return None  # The host truncates long arguments; review those on desktop.
-    ids = [c['id'] for c in d['choices']]
+    options = ([dict(id='Yes', label='Yes', kind='allow'), dict(id='No', label='No', kind='deny')]
+               if gate else d['choices'])
+    ids = [c['id'] for c in options]
     _require(len(set(ids)) == len(ids) and all(isinstance(i, str) and i.strip() for i in ids))
-    _require(all(isinstance(c['label'], str) and c['label'].strip() for c in d['choices']))
+    _require(all(isinstance(c['label'], str) and c['label'].strip() for c in options))
     choices = [{k: c[k] for k in ('id', 'kind', 'label', 'description') if k in c}
-               for c in d['choices'] if c['kind'] in ('allow', 'deny')]
+               for c in options if c['kind'] in ('allow', 'deny')]
     if not choices:
         return None
     body = '\n\n'.join(filter(None, [d['title'], d.get('message'), tool and tool['name'], tool and tool['args']]))
     return dict(body=body, choices=choices, fingerprint=_digest(owner, d),
                 review=f'{issued}:{_digest(secret, owner, issued, d)}')
+
+
+def _prompt(state, owner, issued, secret):
+    d = state['dialog']
+    if not d or d['method'] not in ('questions', 'confirm', 'select', 'input', 'editor'):
+        return None
+    if d.get('tool') or d.get('choices') or 'Dangerous command:' in d.get('title', ''):
+        return None  # Permissions have a separate, restricted answer path.
+    now = time.time()
+    _require(0 <= now - issued <= 90 and d.get('timeoutAt', (now + 1) * 1000) > now * 1000)
+    _require(isinstance(d['id'], str) and d['id'] and len(json.dumps(d)) <= 48000)
+    method = d['method']
+    body = '\n\n'.join(filter(None, (d.get('title'), d.get('message'))))
+    if method == 'questions':
+        questions = d['questions']
+    else:
+        opts = ['Yes', 'No'] if method == 'confirm' else d.get('options', [])
+        questions = [dict(id='value', question='', options=[dict(label=o) for o in opts],
+                          allowOther=method in ('input', 'editor'), placeholder=d.get('placeholder', ''),
+                          prefill=d.get('prefill', ''))]
+    _require(1 <= len(questions) <= 32)
+    ids = set()
+    for q in questions:
+        key = q['id']
+        _require(isinstance(key, str) and key and key not in ids and key != '__proto__')
+        ids.add(key)
+        labels = [o['label'] for o in q['options']]
+        _require((labels or q.get('allowOther') is True) and len(labels) == len(set(labels)) <= 100)
+        _require(all(isinstance(label, str) and label.strip() for label in labels))
+    return dict(body=body or 'Question', questions=questions, fingerprint=_digest(owner, d),
+                review=f'{issued}:{_digest(secret, owner, issued, d)}')
+
+
+def _prompt_answer(state, owner, secret, request):
+    review = request['review']
+    prompt = _prompt(state, owner, int(review.split(':')[0]), secret)
+    answers = request['answers']
+    _require(prompt and prompt['review'] == review and isinstance(answers, dict))
+    _require(set(answers) == {q['id'] for q in prompt['questions']})
+    for q in prompt['questions']:
+        answer = answers[q['id']]
+        values = answer if q.get('multiSelect') is True else [answer]
+        _require(isinstance(values, list) and values and len(set(values)) == len(values))
+        _require(all(isinstance(v, str) and v.strip() and '\\0' not in v for v in values))
+        labels = {o['label'] for o in q['options']}
+        _require(len(set(values) - labels) <= int(q.get('allowOther') is True))
+    d = state['dialog']
+    if d['method'] == 'questions':
+        return dict(answers=answers)
+    if d['method'] == 'confirm':
+        return dict(confirmed=answers['value'] == 'Yes')
+    return dict(value=answers['value'])
 
 
 def _image_ext(data):
@@ -208,6 +266,8 @@ def _host(row, request, owner, meta, sock, stream):
     if action == 'status':
         result = dict(host=True, owner=owner, images=images, canSend=can_send, provider=state['provider'],
                       permission=_permission(state, owner, int(time.time()), meta['token']))
+        if not result['permission']:
+            result['prompt'] = _prompt(state, owner, int(time.time()), meta['token'])
         _require(meta['token'] not in json.dumps(result))
         return result
     if action == 'reference':
@@ -220,11 +280,15 @@ def _host(row, request, owner, meta, sock, stream):
         _require(state['dialog'] is None and isinstance(text, str) and text.strip()
                  and len(text) <= 8000 and '\0' not in text)
         op = dict(op='send', images=[], text=text, mode='auto')
+    elif action == 'answer' and 'answers' in request:
+        fields = _prompt_answer(state, owner, meta['token'], request)
+        op = dict(op='dialog_answer', dialog=state['dialog']['id'], **fields)
     elif action == 'answer':
         review = request['review']
         permission = _permission(state, owner, int(review.split(':')[0]), meta['token'])
         _require(permission and review == permission['review'] and request['choice'] in [c['id'] for c in permission['choices']])
-        op = dict(op='dialog_answer', dialog=state['dialog']['id'], choice=request['choice'])
+        op = dict(op='dialog_answer', dialog=state['dialog']['id'])
+        op['value' if state['dialog']['method'] == 'select' else 'choice'] = request['choice']
     else:
         text = request['text']
         _require(can_send and isinstance(text, str)

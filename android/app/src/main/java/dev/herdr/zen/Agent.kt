@@ -89,15 +89,22 @@ private fun readAttachment(resolver: ContentResolver, uri: Uri): Attachment {
 private fun agentRequest(action: String, owner: String) =
     JSONObject().put("op", "agent").put("action", action).put("owner", owner)
 
-@Composable
-fun AgentActions(vm: Workspace, modifier: Modifier = Modifier) {
-    if (vm.demo) return
-    val target = vm.target
-    key(target, vm.connection(target), vm.data.session) { AgentControls(vm, target, modifier) }
+internal fun commandPrompt(screen: String): String? {
+    val start = screen.lastIndexOf("Dangerous command:")
+    if (start < 0) return null
+    val end = screen.lastIndexOf("Allow?")
+    if (end <= start) return null
+    return "⚠️ " + screen.substring(start, end + "Allow?".length)
 }
 
 @Composable
-private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
+fun AgentActions(vm: Workspace, placeholder: String) {
+    val target = vm.target
+    key(target, vm.connection(target), vm.data.session) { AgentControls(vm, target, placeholder) }
+}
+
+@Composable
+private fun AgentControls(vm: Workspace, target: Target, placeholder: String) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val resolverContext = LocalContext.current
     val resolver = resolverContext.contentResolver
@@ -182,48 +189,115 @@ private fun AgentControls(vm: Workspace, target: Target, modifier: Modifier) {
     val current = status
     val permission = current?.optJSONObject("permission")
 
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            enabled = !busy && !vm.busy,
-            onClick = {
-                if (current == null) {
-                    refresh++
-                    android.widget.Toast.makeText(
-                            resolverContext,
-                            "Attachment service unavailable. Reconnect with the Zen bridge update enabled.",
-                            android.widget.Toast.LENGTH_LONG,
-                        )
-                        .show()
-                } else {
-                    pickedFor = current
-                    picker.launch(arrayOf("*/*"))
-                }
-            },
-        ) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp))
-            else Icon(Icons.Outlined.AttachFile, "Attach a file up to 5 MiB")
-        }
-        if (permission != null) {
-            IconButton(enabled = !busy, onClick = { review = current }) {
-                Icon(
-                    Icons.Outlined.Security,
-                    "Review permission",
-                    tint = MaterialTheme.colorScheme.primary,
+    val prompt = current?.optJSONObject("prompt")
+    val hosted = vm.terminal?.chat == true || current?.optBoolean("host") == true
+    val blocked = vm.terminal?.state == "blocked"
+    val live =
+        if (hosted || !(blocked || vm.terminal?.state == "working")) null
+        else remember(blocked, vm.data.screen) { terminalPrompt(vm.data.screen, blocked) }
+    var answering by remember { mutableStateOf(false) }
+    if (answering && !hosted && (blocked || live != null)) {
+        vm.connection(target)?.let { ssh ->
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
+                TextButton(onClick = { answering = false }) { Text("Back to chat") }
+                LiveTerminal(
+                    ssh,
+                    target,
+                    vm.paper,
+                    Modifier.weight(1f).fillMaxWidth(),
+                    promptMode = true,
                 )
             }
         }
-        LaunchedEffect(notice) {
-            if (notice.isNotEmpty() && !busy)
-                android.widget.Toast.makeText(
-                        resolverContext,
-                        notice,
-                        android.widget.Toast.LENGTH_LONG,
-                    )
-                    .show()
+        return
+    }
+    LaunchedEffect(blocked, live) { if (!blocked && live == null) answering = false }
+    if (permission != null || prompt != null || blocked || live != null) {
+        val body =
+            permission?.getString("body")
+                ?: prompt?.let {
+                    listOf(
+                            it.getString("body"),
+                            it.getJSONArray("questions").getJSONObject(0).optString("question"),
+                        )
+                        .filter { line -> line.isNotBlank() }
+                        .distinct()
+                        .joinToString("\n")
+                }
+                ?: live
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Needs your input", Modifier.weight(1f).padding(8.dp))
+                if (permission != null || prompt != null) {
+                    TextButton(enabled = !busy, onClick = { review = current }) {
+                        Text(if (prompt != null) "Answer" else "Review permission")
+                    }
+                } else if (!hosted) {
+                    TextButton(onClick = { answering = true }) { Text("Answer in terminal") }
+                }
+            }
+            key(body) {
+                Text(
+                    body
+                        ?: if (hosted) "Check the prompt in desktop Chat."
+                        else "Open the terminal to review the prompt.",
+                    Modifier.heightIn(max = 164.dp).verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
         }
+    } else
+        Composer(vm, Page.Chat, placeholder) {
+            IconButton(
+                enabled = !busy && !vm.busy,
+                onClick = {
+                    if (current == null) {
+                        refresh++
+                        android.widget.Toast.makeText(
+                                resolverContext,
+                                "Attachment service unavailable. Reconnect with the Zen bridge update enabled.",
+                                android.widget.Toast.LENGTH_LONG,
+                            )
+                            .show()
+                    } else {
+                        pickedFor = current
+                        picker.launch(arrayOf("*/*"))
+                    }
+                },
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp))
+                else Icon(Icons.Outlined.AttachFile, "Attach a file up to 5 MiB")
+            }
+        }
+    LaunchedEffect(notice) {
+        if (notice.isNotEmpty() && !busy)
+            android.widget.Toast.makeText(resolverContext, notice, android.widget.Toast.LENGTH_LONG)
+                .show()
     }
 
     review?.let { captured ->
+        captured.optJSONObject("prompt")?.let { original ->
+            val same = prompt?.optString("fingerprint") == original.getString("fingerprint")
+            Questions(original, destination, same && !busy, { review = null }) { answers ->
+                if (same && prompt != null) {
+                    review = null
+                    perform {
+                        vm.call(
+                            target,
+                            agentRequest("answer", captured.getString("owner"))
+                                .put("review", prompt.getString("review"))
+                                .put("answers", answers)
+                                .put("confirmed", true),
+                        )
+                        "Answer sent"
+                    }
+                }
+            }
+            return
+        }
         val dialog = captured.getJSONObject("permission")
         val choices = dialog.getJSONArray("choices")
         var expired by remember(captured) { mutableStateOf(false) }

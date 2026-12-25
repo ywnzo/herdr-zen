@@ -85,9 +85,16 @@ until you connect. Demo edits are temporary.
   terminal without confirmation. Use the extra key row for control sequences.
   Attachment may resize the terminal seen on desktop. Leaving detaches but
   doesn't stop the remote process. Use Reconnect to reattach.
-- **Review permission** and direct file/image sends require a verified local
-  Linux Herdr Chat host. Truncated or unsupported approvals must be handled
-  on desktop. Choose up to five files per message (5 MiB each, 20 MiB across
+- Chat shows pending prompts above your saved draft. **Answer** opens a
+  form for hosted questions, multiple selections, confirmations and text
+  replies. **Review permission** shows the command before you decide.
+  For terminal agents, **Answer in terminal** opens the live terminal in
+  Chat with navigation keys. This works for blocked terminals and recognized
+  Pi questionnaire screens. Other terminal UIs may require Terminal mode.
+  Update the SSH bridge for these features. Unsupported host approvals
+  still need desktop Chat.
+- Direct file/image sends require a verified local Linux Herdr Chat host.
+  Choose up to five files per message (5 MiB each, 20 MiB across
   drafts). Files stay in memory until Send; tap a chip to remove it. On Send,
   idle image-capable hosts receive the first image directly. Other files and
   busy or terminal agents use private paths in the same message. Old transfers are swept on a subsequent upload after

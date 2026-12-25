@@ -196,7 +196,14 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                         val next = data.copy(messages = latest.messages, cursor = latest.cursor)
                         cache(selected, next)
                         if (selected == target && !readingEarlier && next.session == data.session)
-                            data = data.copy(messages = next.messages, cursor = next.cursor)
+                            data =
+                                data.copy(
+                                    messages = next.messages,
+                                    cursor = next.cursor,
+                                    screen =
+                                        if (reply.has("screen")) latest.screen
+                                        else if (state == "blocked") data.screen else "",
+                                )
                     } catch (_: Exception) {
                         if (selected == target) refresh(true)
                     }

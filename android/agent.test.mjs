@@ -101,6 +101,44 @@ rejected('message',text='test',session='wrong')
 call('message',**a)
 assert len(sent)==1 and sent[0]['op']=='send' and sent[0]['images']==[] and sent[0]['text']=='test'
 `);
+check('Pi dangerous command select is reviewed and answered by exact dialog value', `
+snapshot['dialog']=dict(method='select',id='gate',title='⚠️ Dangerous command:\\n\\n  echo test\\n\\nAllow?',options=['Yes','No'])
+s=call()
+assert s['permission']['body']==snapshot['dialog']['title']
+a=dict(owner=s['owner'],review=s['permission']['review'],choice='No',confirmed=True)
+rejected('answer',**dict(a, choice='always'))
+snapshot['dialog']['title']+=' changed'
+rejected('answer',**a)
+snapshot['dialog']['title']=s['permission']['body']
+call('answer',**a)
+assert sent[0]['dialog']=='gate' and sent[0]['value']=='No' and 'choice' not in sent[0]
+snapshot['dialog']['options'].append('Always')
+assert not call().get('permission')
+`)
+check('live clarification dialogs answer the exact host request with the right types', `
+def answer(d, values, expected):
+    snapshot['dialog']=dict(title='Choose', id='clarify', **d)
+    s=call()
+    args=dict(owner=s['owner'], review=s['prompt']['review'], confirmed=True)
+    rejected('answer', **args, answers={})
+    rejected('answer', **args, answers={'x': 'unknown'})
+    snapshot['dialog']['id']='replaced'
+    rejected('answer', **args, answers=values)
+    snapshot['dialog']['id']='clarify'
+    call('answer', **args, answers=values)
+    assert all(sent[-1][k]==v for k,v in expected.items())
+answer(dict(method='confirm'), {'value':'No'}, {'confirmed':False})
+answer(dict(method='select',options=['East','West']), {'value':'East'}, {'value':'East'})
+for method in ('input','editor'):
+    answer(dict(method=method),{'value':'More detail'}, {'value':'More detail'})
+q=[dict(id='x',question='Where?',options=[dict(label='East'),dict(label='West')],multiSelect=True),
+   dict(id='y',question='Why?',options=[],allowOther=True)]
+values={'x':['East','West'],'y':'Both'}
+answer(dict(method='questions',questions=q),values,dict(answers=values))
+s=call()
+for bad in ({'x':['Else'],'y':'Both'},{'x':'East','y':'Both'},{'x':['East'],'y':''}):
+    rejected('answer',owner=s['owner'],review=s['prompt']['review'],confirmed=True,answers=bad)
+`)
 check('fresh, explicitly reviewed, exact permission and nonpersistent choice only', `
 s = call()
 assert [c['id'] for c in s['permission']['choices']]==['yes','no']
